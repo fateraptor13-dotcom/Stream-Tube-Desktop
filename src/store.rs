@@ -1168,6 +1168,36 @@ pub fn history_list(query: &str, limit: usize) -> Vec<HistoryEntry> {
     .collect()
 }
 
+/// Videos stopped partway, newest first: where `resume_position` picks up again, up to
+/// the point where a video counts as watched.
+pub fn continue_watching() -> Vec<VideoItem> {
+    unfinished(&db().lock())
+}
+
+fn unfinished(conn: &Connection) -> Vec<VideoItem> {
+    let sql = "SELECT json FROM history WHERE progress > 10 AND progress < duration * 0.9 AND progress < duration - 15
+         ORDER BY watched_at DESC LIMIT 100";
+    let Ok(mut st) = conn.prepare(sql) else { return Vec::new() };
+    let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) else { return Vec::new() };
+    rows.filter_map(Result::ok)
+        .filter_map(|j| serde_json::from_str::<VideoItem>(&j).ok())
+        .filter(|v| !v.is_short && !v.title.is_empty())
+        .map(|mut v| {
+            crate::api::json::one_line(&mut v.title);
+            crate::api::json::one_line(&mut v.channel_name);
+            v
+        })
+        .collect()
+}
+
+/// Forgets where a video was stopped; it stays in the watch history.
+pub fn forget_position(video_id: &str) {
+    let Some((_, duration)) = playback_position(video_id) else { return };
+    if let Err(error) = write_local_progress(&mut db().lock(), video_id, 0.0, duration, chrono::Utc::now().timestamp_millis()) {
+        eprintln!("streamtube: could not forget a playback position: {error}");
+    }
+}
+
 /// The videos the watch history has saved as Shorts.
 pub fn history_short_ids() -> std::collections::HashSet<String> {
     let conn = db().lock();
@@ -1415,6 +1445,24 @@ mod history_merge_tests {
     fn progress(conn: &Connection) -> Option<f64> {
         conn.query_row("SELECT progress FROM history WHERE video_id=?1", [VIDEO_ID], |row| row.get(0))
             .optional().unwrap()
+    }
+
+    #[test]
+    fn continue_watching_lists_only_videos_stopped_partway() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(TABLES).unwrap();
+        let add = |id: &str, is_short: bool, at: i64, progress: f64, duration: f64| {
+            let v = VideoItem { id: id.into(), title: id.into(), is_short, ..Default::default() };
+            conn.execute("INSERT INTO history VALUES (?1, ?2, ?3, ?4, ?5)", params![id, serde_json::to_string(&v).unwrap(), at, progress, duration]).unwrap();
+        };
+        add("half", false, 1, 300.0, 600.0);
+        add("newer", false, 2, 60.0, 600.0);
+        add("short", true, 3, 20.0, 60.0);
+        add("only opened", false, 4, 5.0, 600.0);
+        add("watched", false, 5, 580.0, 600.0);
+        add("live", false, 6, 300.0, 0.0);
+        let ids: Vec<String> = unfinished(&conn).into_iter().map(|v| v.id).collect();
+        assert_eq!(ids, ["newer", "half"]);
     }
 
     #[test]

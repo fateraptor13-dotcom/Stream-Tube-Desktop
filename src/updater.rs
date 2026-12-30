@@ -167,8 +167,8 @@ fn set_status(st: Status, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Checks GitHub. `manual` reports "up to date" and errors; the startup check stays
-/// quiet unless there is something new (and not skipped).
+/// Checks GitHub. `manual` opens the update window, or reports "up to date" and errors;
+/// the automatic check only puts the Update button in the top bar (not for a skipped version).
 pub fn check_now(manual: bool, cx: &mut App) {
     if matches!(cx.default_global::<Updates>().status, Status::Downloading(_, _)) || BUSY.swap(true, Ordering::SeqCst) {
         return;
@@ -180,8 +180,8 @@ pub fn check_now(manual: bool, cx: &mut App) {
         let _ = cx.update(|cx| match res {
             Ok(Some(rel)) => {
                 let skipped = store::kv_get("update_skip").as_deref() == Some(rel.tag.as_str());
-                set_status(Status::Available(rel.clone()), cx);
-                if manual || !skipped {
+                set_status(if manual || !skipped { Status::Available(rel) } else { Status::Idle }, cx);
+                if manual {
                     show_dialog(cx);
                 }
             }
@@ -202,7 +202,7 @@ pub fn check_now(manual: bool, cx: &mut App) {
     .detach();
 }
 
-/// Startup check, a few seconds after launch. Also cleans up any previously
+/// Checks a few seconds after launch, then every six hours. Also cleans up any previously
 /// downloaded installer if `delete_installer_after_update` is enabled.
 pub fn check_on_startup(cx: &mut App) {
     if store::settings_snapshot().delete_installer_after_update {
@@ -217,12 +217,19 @@ pub fn check_on_startup(cx: &mut App) {
             }
         });
     }
-    if !store::settings_snapshot().check_updates {
-        return;
-    }
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(std::time::Duration::from_secs(6)).await;
-        let _ = cx.update(|cx| check_now(false, cx));
+        let mut wait = std::time::Duration::from_secs(6);
+        loop {
+            cx.background_executor().timer(wait).await;
+            // the app can stay open for days
+            wait = std::time::Duration::from_secs(6 * 60 * 60);
+            cx.update(|cx| {
+                let known = matches!(cx.default_global::<Updates>().status, Status::Available(_));
+                if !known && store::settings_snapshot().check_updates {
+                    check_now(false, cx);
+                }
+            });
+        }
     })
     .detach();
 }
@@ -269,6 +276,7 @@ fn show_dialog(cx: &mut App) {
 pub fn skip(cx: &mut App) {
     if let Status::Available(r) = &cx.default_global::<Updates>().status {
         store::kv_set("update_skip", &r.tag);
+        set_status(Status::Idle, cx);
     }
 }
 

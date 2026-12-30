@@ -27,6 +27,7 @@ pub enum Route {
     Watch { id: String, playlist: Option<String>, start: Option<f64> },
     Settings,
     Downloads,
+    Continue,
 }
 
 impl Route {
@@ -45,6 +46,7 @@ impl Route {
             Route::Watch { .. } => t("Watch").into(),
             Route::Settings => t("Settings").into(),
             Route::Downloads => t("Downloads").into(),
+            Route::Continue => t("Continue watching").into(),
         }
     }
 }
@@ -2837,6 +2839,7 @@ impl AppView {
             Route::Watch { .. } => "play",
             Route::Settings => "settings",
             Route::Downloads => "download",
+            Route::Continue => "circle-play",
         }
     }
 
@@ -3990,6 +3993,7 @@ impl AppView {
                     .flex_none()
                     .items_center()
                     .gap_1()
+                    .children(update_button(wide, cx))
                     .child(self.render_dl_button(cx))
                     .child(icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))))
                     .child(self.account_button(!wide, cx))
@@ -4209,6 +4213,7 @@ impl AppView {
                 .pt_1()
                 .when(!s.hide_shorts, |d| d.child(rail("r-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
                 .child(rail("r-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
+                .child(rail("r-continue", "circle-play", "Continue", Route::Continue, route == Route::Continue, cx))
                 .child(rail("r-you", "circle-user", "You", Route::Library, route == Route::Library, cx))
                 .into_any_element();
         }
@@ -4277,6 +4282,7 @@ impl AppView {
                 None,
                 cx,
             ))
+            .child(entry("s-continue", "circle-play", "Continue watching", Route::Continue, route == Route::Continue, cx))
             .child(entry("s-hist", "history", "History", Route::History, route == Route::History, cx))
             .child(entry("s-pl", "list-video", "Playlists", Route::Library, route == Route::Library, cx));
         let incognito = crate::incognito::active();
@@ -5397,6 +5403,41 @@ pub fn restore_window(window: &mut Window) {
     }
 }
 
+/// In the top bar while a new version is waiting or downloading: opens the update window.
+fn update_button(wide: bool, cx: &App) -> Option<AnyElement> {
+    use crate::updater::Status;
+    let label = match &cx.try_global::<crate::updater::Updates>()?.status {
+        Status::Available(_) => t("Update").to_string(),
+        Status::Downloading(_, f) => format!("{:.0}%", f * 100.),
+        _ => return None,
+    };
+    let p = pal(cx);
+    Some(
+        div()
+            .id("top-update")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .h_8()
+            .px_3()
+            .mr_1()
+            .rounded_full()
+            .bg(p.link)
+            .text_color(if p.dark { rgb(0x0f0f0f) } else { rgb(0xffffff) })
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.9))
+            .child(icon("sparkles").size_4().text_color(if p.dark { rgb(0x0f0f0f) } else { rgb(0xffffff) }))
+            .when(wide, |d| d.child(label))
+            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("A new version of MethodTube is ready")).build(window, cx))
+            .on_click(|_, window, cx| open_dialog(Dialog::Update, window, cx))
+            .with_animation("top-update-in", Animation::new(crate::ui::ms(220)).with_easing(crate::ui::arrive()), |d, t| d.opacity(t.min(1.)))
+            .into_any_element(),
+    )
+}
+
 /// Empty top-bar space that moves the window (with snap and double-click maximize).
 fn drag_gap(id: &'static str) -> Stateful<Div> {
     let gap = div()
@@ -5484,6 +5525,7 @@ fn build_page(route: &Route, window: &mut Window, cx: &mut App) -> AnyView {
         }
         Route::Settings => cx.new(|cx| settings::SettingsPage::new(window, cx)).into(),
         Route::Downloads => cx.new(|cx| downloads::DownloadsPage::new(window, cx)).into(),
+        Route::Continue => cx.new(|cx| library::ContinuePage::new(cx)).into(),
     }
 }
 

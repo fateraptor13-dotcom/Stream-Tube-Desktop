@@ -566,6 +566,11 @@ fn prefetch_hover(id: &str) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
 }
 
 pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App) -> AnyElement {
+    video_card_with(v, width, show_channel, MenuExtra::default(), cx)
+}
+
+/// Like `video_card`, with `extra` items in its menu.
+pub fn video_card_with(v: &VideoItem, width: Pixels, show_channel: bool, extra: MenuExtra, cx: &mut App) -> AnyElement {
     if v.is_short {
         return shorts_card(v, width.min(px(240.)), cx);
     }
@@ -588,7 +593,7 @@ pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App
         .cursor_pointer()
         .group("card")
         .on_aux_click(middle_click_tab(route.clone()))
-        .on_mouse_down(MouseButton::Right, right_click_menu(v, MenuExtra::default()))
+        .on_mouse_down(MouseButton::Right, right_click_menu(v, extra.clone()))
         .on_click(move |_, window, cx| {
             if has_text_selection(window, cx) {
                 return;
@@ -654,7 +659,7 @@ pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App
                         .child(div().text_sm().text_color(p.text2).truncate().child(meta))
                         .children(members_only_label(v, p)),
                 )
-                .child(more_button(SharedString::from(format!("vm-{}", v.id)), v, cx)),
+                .child(more_button_with(SharedString::from(format!("vm-{}", v.id)), v, extra, cx)),
         );
     crate::ui::lift(SharedString::from(format!("vl-{}", v.id)), width, card)
 }

@@ -2,7 +2,7 @@ use crate::api::history::{Account, Entry};
 use crate::api::types::VideoItem;
 use crate::i18n::{t as translate, tf};
 use crate::store;
-use crate::ui::app::{Route, confirm, navigate, prompt_text};
+use crate::ui::app::{MenuItem, Route, confirm, navigate, prompt_text};
 use crate::ui::cards::*;
 use crate::ui::history::{AccountHistory, Snapshot, refresh_current};
 use crate::ui::widgets::*;
@@ -707,6 +707,62 @@ impl LibraryPage {
             .detach();
         }
         s
+    }
+}
+
+/// Videos stopped partway; opening one plays on from there.
+pub struct ContinuePage {
+    scroll: ScrollHandle,
+}
+
+impl ContinuePage {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        // positions from the YouTube account and the videos played since
+        cx.observe_global::<AccountHistory>(|_, cx| cx.notify()).detach();
+        Self { scroll: ScrollHandle::new() }
+    }
+}
+
+impl Render for ContinuePage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::incognito::active() {
+            return incognito_state("Watch and search history are paused while Incognito is on.", cx).into_any_element();
+        }
+        let width = content_width(cx);
+        let (_, w) = grid_columns(width, 260.0, window.rem_size());
+        let videos = store::continue_watching();
+        let body = if videos.is_empty() {
+            empty_state("circle-play", "Nothing to continue", translate("Videos you stop partway show here"), cx)
+        } else {
+            let cards = videos
+                .iter()
+                .map(|v| {
+                    let id = v.id.clone();
+                    let forget = MenuItem::new("x", translate("Remove from Continue watching"), move |_, cx| {
+                        store::forget_position(&id);
+                        if let Some(at) = cx.default_global::<Watched>().0.get_mut(&id) {
+                            at.0 = 0.;
+                        }
+                        crate::ui::app::refresh_all_pages(cx);
+                    });
+                    video_card_with(v, w, true, vec![forget].into(), cx)
+                })
+                .collect();
+            grid(cards, width)
+        };
+        page_scroll("continue-scroll", &self.scroll)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_6()
+                    .px_6()
+                    .pt_6()
+                    .pb_24()
+                    .child(section_title(translate("Continue watching"), cx).text_3xl())
+                    .child(body),
+            )
+            .into_any_element()
     }
 }
 

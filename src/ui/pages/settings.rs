@@ -889,6 +889,25 @@ impl SettingsPage {
             .collect();
         let scale_refs: Vec<(f32, &str)> = scale_options.iter().map(|(v, l)| (*v, l.as_str())).collect();
         card(cx)
+            .child({
+                use crate::updater::Status;
+                // read, not `default_global`: that counts as a change, and every
+                // observer re-rendering this redrew the window on every frame
+                let status = cx.try_global::<crate::updater::Updates>().map(|u| u.status.clone()).unwrap_or(Status::Idle);
+                let text = match &status {
+                    Status::Idle => tf!("Version {0}", crate::updater::current_version()),
+                    Status::Checking => t("Checking…").to_string(),
+                    Status::UpToDate => format!("{} ({})", t("You have the latest version"), crate::updater::current_version()),
+                    Status::Available(r) => tf!("{0} is available", r.name),
+                    Status::Downloading(_, f) => tf!("Downloading… {0}%", format_args!("{:.0}", f * 100.0)),
+                    Status::Error(e) => tf!("Could not check: {0}", e),
+                };
+                let btn = match &status {
+                    Status::Available(_) => pill("upd-show", Some("download"), "Update", cx).on_click(|_, window, cx| crate::ui::app::open_dialog(crate::ui::app::Dialog::Update, window, cx)),
+                    _ => pill("upd-check", Some("refresh-cw"), "Check for updates", cx).on_click(|_, _, cx| crate::updater::check_now(true, cx)),
+                };
+                row("Updates", &text, btn, cx)
+            })
             .child(row_text(t("YouTube account"), &account_desc, account_ctl, cx))
             .child({
                 let (desc, ctl) = if incognito {
@@ -1641,26 +1660,7 @@ impl SettingsPage {
             .child(row("MethodTube", &tf!("Version {0}", env!("CARGO_PKG_VERSION")), div(), cx))
             .child(row("Video engine", if mpv { "libmpv" } else if cfg!(windows) { "libmpv-2.dll not found" } else { "libmpv not found (install the libmpv package)" }, div(), cx))
             .child(row("yt-dlp", self.ytdlp_version.as_deref().unwrap_or("not installed"), div(), cx))
-            .child({
-                use crate::updater::Status;
-                // read, not `default_global`: that counts as a change, and every
-                // observer re-rendering this redrew the window on every frame
-                let status = cx.try_global::<crate::updater::Updates>().map(|u| u.status.clone()).unwrap_or(Status::Idle);
-                let text = match &status {
-                    Status::Idle => t("Pre-releases included").to_string(),
-                    Status::Checking => t("Checking…").to_string(),
-                    Status::UpToDate => t("You have the latest version").to_string(),
-                    Status::Available(r) => tf!("{0} is available", r.name),
-                    Status::Downloading(_, f) => tf!("Downloading… {0}%", format_args!("{:.0}", f * 100.0)),
-                    Status::Error(e) => tf!("Could not check: {0}", e),
-                };
-                let btn = match &status {
-                    Status::Available(_) => pill("upd-show", Some("download"), "Update", cx).on_click(|_, window, cx| crate::ui::app::open_dialog(crate::ui::app::Dialog::Update, window, cx)),
-                    _ => pill("upd-check", Some("refresh-cw"), "Check for updates", cx).on_click(|_, _, cx| crate::updater::check_now(true, cx)),
-                };
-                row("Updates", &text, btn, cx)
-            })
-            .child(row("Check for updates at startup", "", switch("upd-auto", s.check_updates, |s, v| s.check_updates = v, cx), cx))
+            .child(row("Check for updates automatically", "Shows an Update button in the top bar when there is a new version", switch("upd-auto", s.check_updates, |s, v| s.check_updates = v, cx), cx))
             .child(row("Delete downloaded installer after update", "Frees disk space once the update finishes installing", switch("upd-del", s.delete_installer_after_update, |s, v| s.delete_installer_after_update = v, cx), cx))
             .when_some(Some(crate::updater::installers_size()).filter(|b| *b > 0), |d, bytes| {
                 let size = tf!("{0} MB", format_args!("{:.0}", (bytes as f64 / 1_048_576.0).max(1.0)));
