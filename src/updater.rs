@@ -188,7 +188,7 @@ pub fn check_now(manual: bool, cx: &mut App) {
             Ok(None) => {
                 set_status(Status::UpToDate, cx);
                 if manual {
-                    toast(cx, tf!("Method Tube {0} is the latest version", current_version()));
+                    toast(cx, tf!("MethodTube {0} is the latest version", current_version()));
                 }
             }
             Err(e) => {
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn portable_update_targets_the_running_copy() {
-        let dir = crate::store::data_dir().join("Папка Method Tube");
+        let dir = crate::store::data_dir().join("Папка MethodTube");
         std::fs::create_dir_all(&dir).unwrap();
         let executable = dir.join("streamtube.exe");
         let setup = std::path::Path::new("update-setup.exe");

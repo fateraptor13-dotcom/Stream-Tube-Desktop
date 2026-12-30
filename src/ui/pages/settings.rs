@@ -201,7 +201,7 @@ fn after_change(id: &str, window: &mut Window, cx: &mut App) {
     }
     if id == "app-language" {
         crate::i18n::apply_component_locale();
-        window.set_window_title(&format!("{} - Method Tube", t("Settings")));
+        window.set_window_title(&format!("{} - MethodTube", t("Settings")));
     } else {
         apply_theme(Some(window), cx);
         crate::player::controller::apply_settings(cx);
@@ -211,7 +211,7 @@ fn after_change(id: &str, window: &mut Window, cx: &mut App) {
 
 fn card(cx: &App) -> Div {
     let p = pal(cx);
-    div().flex().flex_col().rounded_xl().bg(p.surface).px_5().py_2()
+    div().flex().flex_col().rounded_xl().bg(p.surface).px_5().py_2().when(p.glass, |d| d.border_1().border_color(p.border))
 }
 
 thread_local! {
@@ -644,7 +644,7 @@ impl SettingsPage {
                     div()
                         .text_sm()
                         .text_color(p.text)
-                        .child(t("These are built into Method Tube, so they work without YouTube Premium and without signing in.")),
+                        .child(t("These are built into MethodTube, so they work without YouTube Premium and without signing in.")),
                 )
         });
         card(cx)
@@ -652,7 +652,7 @@ impl SettingsPage {
             .child(row("Background play", "Keep playing when the window is minimized (off: pause, resume on restore)", switch("bgp", s.background_play, |s, v| s.background_play = v, cx), cx))
             .child(row(
                 "Independent tab playback",
-                "Play up to three tabs at once. Restart Method Tube to apply.",
+                "Play up to three tabs at once. Restart MethodTube to apply.",
                 switch("independent-tab-playback", s.independent_tab_playback, |s, v| s.independent_tab_playback = v, cx),
                 cx,
             ))
@@ -796,6 +796,7 @@ impl SettingsPage {
                 cx,
             ))
             .child(row("Theme", "", self.choice("theme", &[("dark".to_string(), "Dark"), ("light".to_string(), "Light"), ("system".to_string(), "System")], s.theme.clone(), |s, v| s.theme = v, cx), cx))
+            .child(row("Glass look", "See-through panels with your desktop blurred behind them", switch("glass", s.glass, |s, v| s.glass = v, cx), cx))
             .child(row("Accent color", "Switches, highlights, progress and the seek bar", accent_swatches(s.accent, cx), cx))
             .child(row("Start page", "", self.choice("start", &[("home".to_string(), "Home"), ("subscriptions".to_string(), "Subscriptions"), ("history".to_string(), "History")], s.start_page.clone(), |s, v| s.start_page = v, cx), cx))
             .child(row(
@@ -854,13 +855,13 @@ impl SettingsPage {
             ))
             .when(cfg!(windows), |card| card.child(row(
                 "Minimize to tray",
-                "Keep Method Tube open in the Windows notification area when you minimize or close it",
+                "Keep MethodTube open in the Windows notification area when you minimize or close it",
                 switch("minimize-to-tray", s.minimize_to_tray, |s, v| s.minimize_to_tray = v, cx),
                 cx,
             )))
             .when(cfg!(windows), |card| card.child(row(
                 "Start with Windows",
-                "Open Method Tube in the notification area when you sign in to Windows",
+                "Open MethodTube in the notification area when you sign in to Windows",
                 switch("autostart", s.start_with_windows, |s, v| s.start_with_windows = v, cx),
                 cx,
             )))
@@ -1350,7 +1351,7 @@ impl SettingsPage {
         card(cx)
             .child(row(
                 "Playback client",
-                "Which YouTube app Method Tube presents itself as to get video streams. Try another one if videos stop playing or fail to load.",
+                "Which YouTube app MethodTube presents itself as to get video streams. Try another one if videos stop playing or fail to load.",
                 self.choice(
                     "sb2",
                     &[
@@ -1426,7 +1427,7 @@ impl SettingsPage {
                 "yt-dlp",
                 &match &self.ytdlp_version {
                     Some(v) => tf!("Installed ({0}). Downloads in every quality, with SponsorBlock chapters", v),
-                    None => "Needed for downloads above 360p. Method Tube can fetch it for you".into(),
+                    None => "Needed for downloads above 360p. MethodTube can fetch it for you".into(),
                 },
                 if let Some(f) = crate::downloads::ytdlp_fetch() {
                     fetch_progress("ytdlp-prog", f, cx)
@@ -1443,7 +1444,7 @@ impl SettingsPage {
                 "FFmpeg",
                 match self.ffmpeg_found {
                     Some(true) => "Installed. Joins the video and audio of downloads above 360p",
-                    Some(false) => "Needed to join video and audio above 360p. Method Tube can fetch it for you",
+                    Some(false) => "Needed to join video and audio above 360p. MethodTube can fetch it for you",
                     None => "",
                 },
                 if let Some(f) = crate::downloads::ffmpeg_fetch() {
@@ -1473,7 +1474,7 @@ impl SettingsPage {
                 card(cx)
                     .child(row(
                         "Import",
-                        "Takeout, NewPipe, FreeTube, OPML or Method Tube backup",
+                        "Takeout, NewPipe, FreeTube, OPML or MethodTube backup",
                         pill("imp", Some("upload"), "Choose file…", cx).on_click(|_, _, cx| {
                             let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Import".into()) });
                             cx.spawn(async move |cx| {
@@ -1506,7 +1507,7 @@ impl SettingsPage {
         let s = store::settings_snapshot();
         let mpv = crate::player::mpv::available();
         card(cx)
-            .child(row("Method Tube", &tf!("Version {0}", env!("CARGO_PKG_VERSION")), div(), cx))
+            .child(row("MethodTube", &tf!("Version {0}", env!("CARGO_PKG_VERSION")), div(), cx))
             .child(row("Video engine", if mpv { "libmpv" } else if cfg!(windows) { "libmpv-2.dll not found" } else { "libmpv not found (install the libmpv package)" }, div(), cx))
             .child(row("yt-dlp", self.ytdlp_version.as_deref().unwrap_or("not installed"), div(), cx))
             .child({

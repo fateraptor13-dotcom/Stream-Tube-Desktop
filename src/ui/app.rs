@@ -243,6 +243,11 @@ mod miniplayer_tests {
     }
 }
 
+/// Lets the blurred desktop through the main window while the glass look is on.
+fn set_glass(window: &Window, cx: &App) {
+    window.set_background_appearance(if pal(cx).glass { WindowBackgroundAppearance::Blurred } else { WindowBackgroundAppearance::Opaque });
+}
+
 pub fn navigate(route: Route, window: &mut Window, cx: &mut App) {
     // Ctrl+click (Cmd+click) on any card or link opens it in a new tab, like a browser
     if window.modifiers().secondary(cx) {
@@ -1806,7 +1811,11 @@ impl AppView {
         let player_observer = Self::observe_current_player(&p, cx);
         // The shell is a cached view: it re-renders when it or a view inside it notifies,
         // and when one of the globals it draws from changes.
-        subs.push(cx.observe_global::<Pal>(|_, cx| cx.notify()));
+        set_glass(window, cx);
+        subs.push(cx.observe_global_in::<Pal>(window, |_, window, cx| {
+            set_glass(window, cx);
+            cx.notify();
+        }));
         subs.push(cx.observe_global::<UiState>(|_, cx| cx.notify()));
         subs.push(cx.observe_global::<OpenMenu>(|_, cx| cx.notify()));
         subs.push(cx.observe_global::<Toasts>(|_, cx| cx.notify()));
@@ -2279,7 +2288,7 @@ impl AppView {
                             div()
                                 .text_xs()
                                 .text_color(p.text3)
-                                .child(t("Videos you watch in Method Tube then show in your YouTube history, and your phone and TV resume them where you stopped. The window uses its own empty profile, which is deleted afterwards.")),
+                                .child(t("Videos you watch in MethodTube then show in your YouTube history, and your phone and TV resume them where you stopped. The window uses its own empty profile, which is deleted afterwards.")),
                         )
                         .child(
                             div()
@@ -2567,7 +2576,7 @@ impl AppView {
         self.forward.clear();
         // a new page starts a new run of background tabs
         self.bg_opened = (0, 0);
-        window.set_window_title(&format!("{} - Method Tube", self.route.title()));
+        window.set_window_title(&format!("{} - MethodTube", self.route.title()));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -2696,7 +2705,7 @@ impl AppView {
             let new_route = self.route.clone();
             self.stop_on_leave(&old_route, &new_route, cx);
         }
-        window.set_window_title(&format!("{} - Method Tube", self.route.title()));
+        window.set_window_title(&format!("{} - MethodTube", self.route.title()));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -3024,7 +3033,7 @@ impl AppView {
                     self.page = build_page(&self.route.clone(), window, cx);
                 }
             }
-            window.set_window_title(&format!("{} - Method Tube", self.route.title()));
+            window.set_window_title(&format!("{} - MethodTube", self.route.title()));
             cx.notify();
         }
     }
@@ -3052,7 +3061,7 @@ impl AppView {
                     self.page = build_page(&self.route.clone(), window, cx);
                 }
             }
-            window.set_window_title(&format!("{} - Method Tube", self.route.title()));
+            window.set_window_title(&format!("{} - MethodTube", self.route.title()));
             cx.notify();
         }
     }
@@ -3878,7 +3887,7 @@ impl AppView {
                             .rounded_l_full()
                             .border_1()
                             .border_color(p.border)
-                            .bg(if p.dark { rgb(0x121212).into() } else { p.bg })
+                            .bg(if p.dark && !p.glass { rgb(0x121212).into() } else { p.bg })
                             // a long query scrolls inside the box instead of widening it (#574)
                             .min_w_0()
                             .overflow_hidden()
@@ -4397,7 +4406,7 @@ impl AppView {
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .bg(p.bg)
+                        .bg(if p.glass { p.surface2 } else { p.bg })
                         .border_r_1()
                         .border_color(p.border)
                         .shadow_2xl()
@@ -4564,7 +4573,7 @@ impl AppView {
         }
         let has_installer = cfg!(windows) && rel.asset.is_some();
         let size = rel.asset.as_ref().map(|a| a.size).filter(|s| *s > 0).map(|s| format!("{:.0} MB", s as f64 / 1_048_576.0));
-        let version = rel.name.trim_start_matches("Method Tube").trim().trim_start_matches('v').to_string();
+        let version = rel.name.trim_start_matches("MethodTube").trim().trim_start_matches('v').to_string();
         let accent = crate::ui::app_icon::icon_accent(store::settings_snapshot().accent);
         let [c0, _, c2] = crate::ui::app_icon::accent_stops(accent);
         let mut meta = vec![tf!("You have {0}", crate::updater::current_version())];
@@ -4622,7 +4631,7 @@ impl AppView {
                     .child(icon("sparkles").size_3p5().text_color(white()))
                     .child(t("New version")),
             )
-            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(white()).child(format!("Method Tube {version}")))
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(white()).child(format!("MethodTube {version}")))
             .child(div().text_sm().text_color(hsla(0., 0., 1., 0.85)).child(meta.join(", ")));
 
         let mut body = div().flex().flex_col().gap_4().p_6();
@@ -4680,7 +4689,7 @@ impl AppView {
                                 ),
                         ),
                     )
-                    .child(div().text_xs().text_color(p.text2).child(t("Method Tube restarts by itself when it's done."))),
+                    .child(div().text_xs().text_color(p.text2).child(t("MethodTube restarts by itself when it's done."))),
             );
             return div().flex().flex_col().child(hero).child(body).into_any_element();
         }
@@ -5109,7 +5118,7 @@ impl Render for AppView {
         if std::mem::take(&mut self.rebuild_page) {
             crate::ui::slot::clear_slot(cx);
             self.page = build_page(&self.route, window, cx);
-            window.set_window_title(&format!("{} - Method Tube", self.route.title()));
+            window.set_window_title(&format!("{} - MethodTube", self.route.title()));
         } else if std::mem::take(&mut self.reload_page) {
             // account changed: feeds that depend on it are rebuilt (the watch page keeps playing)
             if matches!(self.route, Route::Home | Route::Subscriptions | Route::Channels) {
@@ -5158,7 +5167,7 @@ impl Render for AppView {
             .relative()
             .flex()
             .flex_col()
-            .bg(p.bg)
+            .bg(if fullscreen && p.glass { black().into() } else { p.sheet() })
             .text_color(p.text)
             .font_family(".SystemUIFont")
             .capture_key_down(cx.listener(Self::capture_fullscreen_escape))
@@ -5237,7 +5246,13 @@ impl Render for AppView {
                 // on watch pages and very narrow windows the menu is only the drawer (like YouTube)
                 None
             } else {
-                Some(self.render_sidebar(ui.sidebar_open && vp.width >= px(RAIL_BELOW), cx))
+                let bar = self.render_sidebar(ui.sidebar_open && vp.width >= px(RAIL_BELOW), cx);
+                Some(if p.glass {
+                    let pane = div().h_full().rounded_2xl().overflow_hidden().border_1().border_color(p.border).bg(p.surface).child(bar);
+                    div().h_full().flex_none().p_2().child(pane).into_any_element()
+                } else {
+                    bar
+                })
             };
             let incognito_banner = crate::incognito::active().then(|| {
                 div()

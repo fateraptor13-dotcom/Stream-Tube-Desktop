@@ -21,6 +21,8 @@ use std::sync::Arc;
 #[derive(Clone, Copy)]
 pub struct Pal {
     pub dark: bool,
+    /// see-through panels over the blurred desktop
+    pub glass: bool,
     pub bg: Hsla,
     pub surface: Hsla,
     pub surface2: Hsla,
@@ -44,13 +46,50 @@ impl Pal {
     /// A button while it's held down: a step past `hover`, like youtube.com's
     /// press feedback.
     pub fn pressed(&self) -> Hsla {
-        if self.dark { rgb(0x4a4a4a).into() } else { rgb(0xd4d4d4).into() }
+        match (self.glass, self.dark) {
+            (true, dark) => hsla(0., 0., dark as u8 as f32, 0.2),
+            (_, true) => rgb(0x4a4a4a).into(),
+            _ => rgb(0xd4d4d4).into(),
+        }
     }
 
-    pub fn new(dark: bool, accent: u32) -> Self {
+    /// The window's own background: a lit sheet over the blurred desktop with glass on.
+    pub fn sheet(&self) -> Background {
+        let (top, bottom) = match (self.glass, self.dark) {
+            (false, _) => return self.bg.into(),
+            (_, true) => (rgba(0x3a3a42a6), rgba(0x0c0c10d0)),
+            _ => (rgba(0xffffffd9), rgba(0xe4e8f0b8)),
+        };
+        linear_gradient(195., linear_color_stop(top, 0.), linear_color_stop(bottom, 1.))
+    }
+
+    pub fn new(dark: bool, accent: u32, glass: bool) -> Self {
+        let solid = Self::solid(dark, accent);
+        if !glass {
+            return solid;
+        }
+        // light tints on dark, dark tints on light; menus float over the page and
+        // nothing blurs what is under them, so they stay nearly solid
+        let tint = |a| hsla(0., 0., dark as u8 as f32, a);
+        Self {
+            glass,
+            bg: if dark { hsla(0., 0., 0., 0.25) } else { hsla(0., 0., 1., 0.45) },
+            surface: if dark { tint(0.06) } else { hsla(0., 0., 1., 0.5) },
+            surface2: if dark { rgba(0x202025f5).into() } else { rgba(0xfafafcf5).into() },
+            hover: tint(0.12),
+            border: tint(0.14),
+            chip: tint(0.08),
+            text2: if dark { rgb(0xc0c0c4).into() } else { rgb(0x4c4c52).into() },
+            text3: if dark { rgb(0x98989e).into() } else { rgb(0x707076).into() },
+            ..solid
+        }
+    }
+
+    fn solid(dark: bool, accent: u32) -> Self {
         if dark {
             Self {
                 dark,
+                glass: false,
                 bg: rgb(0x0f0f0f).into(),
                 surface: rgb(0x212121).into(),
                 surface2: rgb(0x282828).into(),
@@ -69,6 +108,7 @@ impl Pal {
         } else {
             Self {
                 dark,
+                glass: false,
                 bg: rgb(0xffffff).into(),
                 surface: rgb(0xf2f2f2).into(),
                 surface2: rgb(0xffffff).into(),
@@ -107,7 +147,7 @@ pub fn apply_theme(window: Option<&mut Window>, cx: &mut App) {
         "system" => window.as_ref().map(|w| matches!(w.appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark)).unwrap_or(true),
         _ => true,
     };
-    let p = Pal::new(dark, s.accent);
+    let p = Pal::new(dark, s.accent, s.glass);
     cx.set_global(p);
     let rem = rem_size_for_scale(s.ui_scale);
     gpui_kit::component::Theme::change(
@@ -122,6 +162,10 @@ pub fn apply_theme(window: Option<&mut Window>, cx: &mut App) {
         t.ring = p.accent;
         t.selection = p.accent.opacity(0.35);
         t.font_size = rem;
+        if p.glass {
+            // the app paints its own sheet; a solid one under it would hide the desktop
+            t.background = transparent_black();
+        }
     });
 }
 
@@ -502,22 +546,23 @@ pub fn copy_text_to_clipboard(text: String, cx: &mut App) {
     toast(cx, crate::i18n::t("Copied to clipboard"));
 }
 
-/// The Method Tube app logo.
+/// The MethodTube app logo.
 pub fn logo(size: Pixels) -> Img {
     img("brand/logo.svg").size(size).flex_none()
 }
 
-/// "Method Tube" wordmark next to the logo.
+/// "MethodTube" wordmark next to the logo, fading from grey to the theme's text colour.
 pub fn wordmark(cx: &App) -> Div {
+    const NAME: &str = "MethodTube";
     let p = pal(cx);
-    div()
-        .flex()
-        .items_baseline()
-        .gap(px(5.))
-        .text_lg()
-        .font_weight(FontWeight::BOLD)
-        .child(div().text_color(p.text).child("Method"))
-        .child(div().text_color(p.accent).child("Tube"))
+    let grey: Hsla = rgb(0x808080).into();
+    let end = if p.dark { white() } else { p.text };
+    // text takes no gradient fill, so each letter gets its own shade
+    let shades = (0..NAME.len()).map(|i| {
+        let l = grey.l + (end.l - grey.l) * i as f32 / (NAME.len() - 1) as f32;
+        (i..i + 1, HighlightStyle::color(hsla(0., 0., l, 1.)))
+    });
+    div().text_lg().font_weight(FontWeight::BOLD).child(StyledText::new(NAME).with_highlights(shades))
 }
 
 #[cfg(test)]

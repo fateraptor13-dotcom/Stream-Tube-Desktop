@@ -143,7 +143,7 @@ fn main() {
             perf::mark("gpui_kit init");
             player::preview::init(cx);
             perf::mark("preview init");
-            cx.set_global(ui::Pal::new(true, store::settings_snapshot().accent));
+            cx.set_global(ui::Pal::new(true, store::settings_snapshot().accent, false));
             ui::apply_theme(None, cx);
             player::controller::init(cx);
             perf::mark("player init");
@@ -155,7 +155,7 @@ fn main() {
                 window_bounds: Some(window_bounds),
                 display_id,
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Method Tube".into()),
+                    title: Some("MethodTube".into()),
                     appears_transparent: true,
                     ..Default::default()
                 }),

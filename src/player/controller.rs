@@ -658,7 +658,7 @@ impl Player {
             ("volume-max", "150"),
             ("hr-seek", "yes"),
             ("force-seekable", "yes"),
-            ("audio-client-name", "Method Tube"),
+            ("audio-client-name", "MethodTube"),
             ("sub-font-size", "42"),
             ("sub-border-size", "2.5"),
             ("sub-auto", "no"),
@@ -2636,7 +2636,7 @@ impl Player {
 
     pub fn screenshot(&mut self, cx: &mut Context<Self>) {
         if let Some(m) = &self.mpv {
-            let dir = dirs::picture_dir().unwrap_or_else(std::env::temp_dir).join("Method Tube");
+            let dir = dirs::picture_dir().unwrap_or_else(std::env::temp_dir).join("MethodTube");
             let _ = std::fs::create_dir_all(&dir);
             let name = format!("{}-{}", self.video.as_ref().map(|v| v.id.as_str()).unwrap_or("frame"), self.time as u64);
             // several shots within one second each keep their own file
@@ -3408,7 +3408,7 @@ fn rotation_for_video(current_id: Option<&str>, next_id: &str, rotation: u16) ->
 
 /// mpv `vf` chain for per-video rotation.
 ///
-/// Method Tube renders through libmpv's software render API (`"sw"`), whose
+/// MethodTube renders through libmpv's software render API (`"sw"`), whose
 /// `libswscale` path does not apply VO-level `video-rotate`. Rotating in `vf`
 /// transforms the decoded frame before rendering, updates `dwidth`/`dheight`
 /// for aspect layout, and keeps subtitles upright.

@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Method Tube" width="120">
+  <img src="assets/logo.png" alt="MethodTube" width="120">
 </p>
 
-<h1 align="center">Method Tube</h1>
+<h1 align="center">MethodTube</h1>
 
 <p align="center">A native YouTube client for Windows. No browser, no ads.</p>
 
 **[Download for Windows 10/11](https://github.com/fateraptor13-dotcom/Stream-Tube-Desktop/releases/latest)**
 
-Method Tube is a modified version of [Stream Tube](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop)
+MethodTube is a modified version of [Stream Tube](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop)
 by Avaneesh Inamdar and its contributors, who wrote nearly all of it. It is a separate, unofficial project:
 please don't report its problems to them. It isn't affiliated with Google or YouTube.
 
@@ -21,7 +21,7 @@ please don't report its problems to them. It isn't affiliated with Google or You
 
 Everything else works as in Stream Tube; its [README](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop#readme)
 lists all the features. The code still uses the name `streamtube` for the program file, the
-`streamtube://` links and the settings folder (`%APPDATA%\StreamTube`), so Method Tube takes the place of an
+`streamtube://` links and the settings folder (`%APPDATA%\StreamTube`), so MethodTube takes the place of an
 installed Stream Tube and keeps its settings and history.
 
 ## Building

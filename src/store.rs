@@ -44,6 +44,8 @@ pub enum SubscriptionFilter {
 pub struct Settings {
     // Appearance
     pub theme: String,
+    /// see-through window with the blurred desktop behind it
+    pub glass: bool,
     pub app_language: AppLanguage,
     pub accent: u32,
     pub start_page: String,
@@ -281,6 +283,7 @@ impl Default for Settings {
         }
         Self {
             theme: "dark".into(),
+            glass: false,
             app_language: AppLanguage::default(),
             accent: 0xff0033,
             start_page: "home".into(),
@@ -370,7 +373,7 @@ impl Default for Settings {
             only_youtube_playlists_in_save: false,
             delete_installer_after_update: true,
             download_dir: dirs::download_dir()
-                .map(|d| d.join("Method Tube").to_string_lossy().into_owned())
+                .map(|d| d.join("MethodTube").to_string_lossy().into_owned())
                 .unwrap_or_default(),
             download_dir_chosen: false,
             download_format: "1080".into(),

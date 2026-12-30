@@ -1,11 +1,11 @@
-; Method Tube installer (Inno Setup 6)
+; MethodTube installer (Inno Setup 6)
 ; Build:  ISCC.exe /DAppVersion=1.2.5 installer\streamtube.iss
 ; Needs a release build in target\release and libmpv-2.dll in third_party\mpv.
 
 #ifndef AppVersion
   #define AppVersion "1.2.5"
 #endif
-#define AppName "Method Tube"
+#define AppName "MethodTube"
 #define AppExe "streamtube.exe"
 #define Root ".."
 
@@ -22,7 +22,7 @@ AppUpdatesURL=https://github.com/fateraptor13-dotcom/Stream-Tube-Desktop/release
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
-; it was called Stream Tube before; an update moves to the new name
+; it was called Stream Tube, then Method Tube, before; an update moves to the new name
 UsePreviousGroup=no
 DisableProgramGroupPage=yes
 DisableDirPage=auto
@@ -66,15 +66,19 @@ Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"; Check: not IsP
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; Check: NeedsShortcut('{userdesktop}\{#AppName}.lnk')
 
 [InstallDelete]
-; shortcuts under the old name
+; shortcuts under the old names
 Type: files; Name: "{userprograms}\Stream Tube\Stream Tube.lnk"; Check: not IsPortableUpdate
 Type: files; Name: "{userprograms}\Stream Tube\Uninstall Stream Tube.lnk"; Check: not IsPortableUpdate
 Type: dirifempty; Name: "{userprograms}\Stream Tube"; Check: not IsPortableUpdate
 Type: files; Name: "{userdesktop}\Stream Tube.lnk"; Check: not IsPortableUpdate
+Type: files; Name: "{userprograms}\Method Tube\Method Tube.lnk"; Check: not IsPortableUpdate
+Type: files; Name: "{userprograms}\Method Tube\Uninstall Method Tube.lnk"; Check: not IsPortableUpdate
+Type: dirifempty; Name: "{userprograms}\Method Tube"; Check: not IsPortableUpdate
+Type: files; Name: "{userdesktop}\Method Tube.lnk"; Check: not IsPortableUpdate
 
 [Registry]
 ; streamtube:// links (used by the browser userscript) open the app
-Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:Method Tube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
+Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:MethodTube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Check: not IsPortableUpdate
@@ -122,5 +126,5 @@ begin
      not FileExists(AppDir + '{#AppExe}') or
      not FileExists(AppDir + 'libmpv-2.dll') or
      (not FileExists(AppDir + 'streamtube.portable') and not FileExists(AppDir + 'README.md')) then
-    Result := 'Select the folder containing your extracted Method Tube portable copy.';
+    Result := 'Select the folder containing your extracted MethodTube portable copy.';
 end;

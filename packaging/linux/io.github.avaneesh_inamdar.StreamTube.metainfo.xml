@@ -3,11 +3,11 @@
   <id>io.github.avaneesh_inamdar.StreamTube</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Method Tube</name>
+  <name>MethodTube</name>
   <summary>A fast native YouTube client without ads</summary>
   <description>
     <p>
-      Method Tube is a native desktop YouTube client. It plays videos directly through
+      MethodTube is a native desktop YouTube client. It plays videos directly through
       libmpv, so there are no ads, and it skips sponsor reads with SponsorBlock.
     </p>
     <ul>
