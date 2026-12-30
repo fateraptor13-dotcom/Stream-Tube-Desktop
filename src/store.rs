@@ -362,7 +362,7 @@ impl Default for Settings {
             picture_preset: "normal".into(),
             picture_adjust: [0; 4],
             speed_button: true,
-            rainbow_seek_bar: true,
+            rainbow_seek_bar: false,
             watch_tabs: true,
             picture_button: false,
             normalize_volume: false,

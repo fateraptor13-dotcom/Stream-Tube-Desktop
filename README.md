@@ -66,7 +66,7 @@ goes through libmpv, so it starts fast and scrolls smoothly even with big feeds.
 - libmpv player with hardware decoding, codec preference (AV1, VP9 or H.264), 360p up to 4K, enhanced bitrate, speed control with a slider (remembered per channel or across videos if you want), captions you can style (font, colour, opacity, background and edge, with a live preview), chapters and seek-bar preview thumbnails
 - A chapters panel beside the player, like youtube.com: click the chapter name in the player bar (or *View all* under the description) to list every chapter with its thumbnail, follow the one playing, and jump to any of them
 - Description, comments and videos as tabs beside the player that scroll on their own, so the video stays in view (*Settings → Player → Tabs beside the player*)
-- A rainbow seek bar (*Settings → Player → Rainbow seek bar*), and a light / dark switch in the player's right-click menu under *More options*
+- An optional rainbow seek bar (*Settings → Player → Rainbow seek bar*), and a light / dark switch in the player's right-click menu under *More options*
 - Timestamps in descriptions and comments seek the video and bring the player back into view
 - Resumes where you left off, remembers your last quality, autoplays the next video or loops, and plays whole playlists as a queue
 - Turn on *Original video titles* in Settings to show the creator's title when opening a video.
