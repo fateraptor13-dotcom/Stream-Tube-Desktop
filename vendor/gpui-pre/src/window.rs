@@ -5408,6 +5408,7 @@ impl Window {
         picture: [f32; 4],
         data: Arc<RenderImage>,
         params: u32,
+        light: u32,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
         let key = RenderImageParams {
@@ -5427,10 +5428,10 @@ impl Window {
         let bounds = self.snap_bounds(bounds);
         let content_mask = self.snapped_content_mask();
         let opacity = self.element_opacity();
-        self.next_frame.scene.insert_primitive(PolychromeSprite {
+        let lens = PolychromeSprite {
             order: 0,
             pad: params,
-            grayscale: false.into(),
+            grayscale: crate::PaddedBool32(light),
             bounds,
             content_mask,
             // a lens has one radius, in `params`; these carry the picture's place
@@ -5442,7 +5443,16 @@ impl Window {
             },
             tile,
             opacity,
-        });
+        };
+        if lens.bends_the_page() {
+            // it shows what is just past its edges, so it goes on top of that too
+            let reach = bounds.dilate(ScaledPixels(40.));
+            self.next_frame.scene.push_layer(reach);
+            self.next_frame.scene.insert_primitive(lens);
+            self.next_frame.scene.pop_layer();
+        } else {
+            self.next_frame.scene.insert_primitive(lens);
+        }
         Ok(())
     }
 

@@ -41,6 +41,7 @@ run `cargo build --release`. The [Windows workflow](.github/workflows/windows.ym
 [Return YouTube Dislike](https://returnyoutubedislike.com),
 [YouTube Improvements](https://greasyfork.org/scripts/605037) by NovaByte (MIT; the side tabs and rainbow seek bar follow it),
 [Lucent Obsidian](https://github.com/Ayoub-Yone/Lucent-Obsidian) (MIT; the glass look follows it),
+[liquid-glass](https://github.com/sudarshanmg/liquid-glass) by sudarshanmg (MIT; the glass bends and catches light with its shaders),
 [BamboUI](https://github.com/Scrakk-Team/bamboui) (Apache-2.0; the motion follows its animations),
 [GPUI](https://www.gpui.rs), [FFmpeg](https://ffmpeg.org) and the annotation archive saved by
 [Archive Team](https://wiki.archiveteam.org/index.php/YouTube/Annotations).

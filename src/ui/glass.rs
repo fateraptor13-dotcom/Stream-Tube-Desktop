@@ -1,7 +1,7 @@
 //! The "Liquid 3D" glass look, drawn by `Window::paint_lens` (a Stream Tube patch).
-//! Normally the panes are see-through light and tint over what Windows shows, blurred,
-//! behind the window. With the wallpaper setting they bend a picture of the desktop,
-//! taken when that is turned on and when the window is used again.
+//! The panes' edges bend the page under them and, through its clear parts, a picture of
+//! what is behind the window: the windows there, or with the wallpaper setting the desktop.
+//! Between the edges Windows itself shows what is behind, blurred.
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -41,11 +41,12 @@ struct Glass {
     refraction: u32,
     tint: u32,
     wallpaper: bool,
-    /// one clear pixel: what the see-through panes are drawn with
+    /// one clear pixel, for while there is no picture
     blank: Option<Arc<RenderImage>>,
     shot: Option<Shot>,
     taken: Option<Instant>,
     taking: bool,
+    watching: Option<Task<()>>,
 }
 
 impl Global for Glass {}
@@ -67,18 +68,34 @@ pub fn sync(cx: &mut App) {
     let s = crate::store::settings_snapshot();
     let dark = pal(cx).dark;
     let g = cx.default_global::<Glass>();
-    let refrost = g.frost != s.glass_frost;
+    let resource = g.wallpaper != s.glass_wallpaper || (s.glass_wallpaper && g.frost != s.glass_frost);
     (g.dark, g.frost, g.refraction, g.tint, g.wallpaper) = (dark, s.glass_frost, s.glass_refraction, s.glass_tint, s.glass_wallpaper);
     g.on = cfg!(windows) && s.glass && s.glass_liquid;
     if g.on && g.blank.is_none() {
         g.blank = Some(Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(image::RgbaImage::new(1, 1))])));
     }
-    if !g.on || !g.wallpaper {
+    if !g.on {
         if let Some(old) = g.shot.take() {
             cx.drop_image(old.image, None);
         }
-    } else if g.shot.is_none() || refrost {
+    } else if g.shot.is_none() || resource {
         take(cx);
+    }
+    let g = cx.default_global::<Glass>();
+    if g.on && g.watching.is_none() {
+        // windows behind this one move and change
+        let watch = cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let _ = cx.update(|cx| {
+                    let g = cx.default_global::<Glass>();
+                    if g.on && !g.wallpaper && cx.active_window().is_some() {
+                        take(cx);
+                    }
+                });
+            }
+        });
+        cx.default_global::<Glass>().watching = Some(watch);
     }
 }
 
@@ -91,7 +108,8 @@ pub fn preview_refraction(v: u32, cx: &mut App) {
 /// A new picture when the window is used again: the wallpaper may have changed.
 pub fn refresh(cx: &mut App) {
     let g = cx.default_global::<Glass>();
-    if g.on && g.wallpaper && g.taken.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+    let wait = if g.wallpaper { 5000 } else { 300 };
+    if g.on && g.taken.is_none_or(|t| t.elapsed() > Duration::from_millis(wait)) {
         take(cx);
     }
 }
@@ -102,24 +120,32 @@ fn take(cx: &mut App) {
         return;
     }
     g.taken = Some(Instant::now());
-    let frost = g.frost;
+    let (frost, wallpaper) = (g.frost, g.wallpaper);
+    let before = g.shot.as_ref().map(|s| s.image.clone());
     cx.spawn(async move |cx| {
-        let shot = blocking(move || desktop::picture(frost)).await;
+        let shot = blocking(move || {
+            let (image, area) = if wallpaper { desktop::picture(frost) } else { desktop::behind() }?;
+            let same = before.is_some_and(|b| b.size(0) == image.size(0) && b.as_bytes(0) == image.as_bytes(0));
+            (!same).then_some((image, area))
+        })
+        .await;
         let _ = cx.update(|cx| {
             let g = cx.default_global::<Glass>();
             g.taking = false;
-            if !g.on || !g.wallpaper {
+            if !g.on {
                 return;
             }
-            // the slider moved while this one was made
-            let stale = g.frost != frost;
-            if let Some((image, area)) = shot
-                && let Some(old) = g.shot.replace(Shot { image, area })
-            {
+            // a setting changed while this one was made
+            let stale = g.wallpaper != wallpaper || (wallpaper && g.frost != frost);
+            if stale {
+                return take(cx);
+            }
+            let Some((image, area)) = shot else { return };
+            if let Some(old) = g.shot.replace(Shot { image, area }) {
                 cx.drop_image(old.image, None);
             }
-            if stale {
-                take(cx);
+            if !wallpaper {
+                return cx.refresh_windows();
             }
             // the window switches between its own blur and this picture
             let p = pal(cx);
@@ -147,7 +173,7 @@ pub fn backdrop(cx: &App) -> WindowBackgroundAppearance {
 
 /// Whether the panes show the part of the desktop the window is over.
 pub fn follows_window(cx: &App) -> bool {
-    active(cx) && cx.global::<Glass>().wallpaper
+    active(cx) && cx.global::<Glass>().shot.is_some()
 }
 
 /// `solid`, or nothing where a pane is drawn instead.
@@ -180,15 +206,48 @@ fn pack(kind: Kind, dark: bool, refraction: u32, tint: u32, radius: f32, see_thr
 fn paint(bounds: Bounds<Pixels>, kind: Kind, radius: AbsoluteLength, window: &mut Window, cx: &mut App) {
     let Some(g) = cx.try_global::<Glass>() else { return };
     let radius = f32::from(radius.to_pixels(window.rem_size())) * window.scale_factor();
-    let params = |see_through| pack(kind, g.dark, g.refraction, g.tint, radius, see_through);
-    let _ = if g.wallpaper {
-        let (Some(shot), Some((x, y))) = (&g.shot, desktop::origin(window)) else { return };
-        let [ax, ay, w, h] = shot.area;
-        window.paint_lens(bounds, [ax - x, ay - y, w, h], shot.image.clone(), params(None))
-    } else {
-        let Some(blank) = g.blank.clone() else { return };
-        window.paint_lens(bounds, [0., 0., 1., 1.], blank, params(Some(g.frost)))
+    // the sheet has a picture only with the wallpaper setting; the frost is for sheets and menus
+    let params = pack(kind, g.dark, g.refraction, g.tint, radius, (!g.wallpaper || kind == Kind::Float).then_some(g.frost));
+    let (picture, image) = match (&g.shot, desktop::origin(window)) {
+        (Some(shot), Some((x, y))) => {
+            let [ax, ay, w, h] = shot.area;
+            ([ax - x, ay - y, w, h], shot.image.clone())
+        }
+        _ => {
+            let Some(blank) = g.blank.clone() else { return };
+            ([0., 0., 1., 1.], blank)
+        }
     };
+    if kind == Kind::Back {
+        desktop::note_window(window);
+        let _ = window.paint_lens(bounds, picture, image, params, 0);
+        return;
+    }
+    let lit = light(bounds, window.mouse_position());
+    let _ = window.paint_lens(bounds, picture, image, params, lit);
+    let view = window.current_view();
+    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble && light(bounds, e.position) != lit {
+            cx.notify(view);
+        }
+    });
+}
+
+/// Where the light on a pane comes from (low byte, a turn clockwise from up) and how
+/// strong it is (next byte): the pointer's side as it comes near, else the upper left.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn light(bounds: Bounds<Pixels>, pointer: Point<Pixels>) -> u32 {
+    let half = (f32::from(bounds.size.width) / 2., f32::from(bounds.size.height) / 2.);
+    let from = pointer - bounds.center();
+    let (x, y) = (f32::from(from.x), f32::from(from.y));
+    let gap = (x.abs() - half.0).max(0.).hypot((y.abs() - half.1).max(0.));
+    // sixteen steps, so a far pointer never redraws anything
+    let near = ((1. - gap / 60.).max(0.) * 16.).round() / 16.;
+    let (x, y) = (x / half.0.max(1.), y / half.1.max(1.));
+    let far = x.hypot(y).max(0.001);
+    let (x, y) = (x / far * near - 0.707 * (1. - near), y / far * near - 0.707 * (1. - near));
+    let turn = x.atan2(-y) / std::f32::consts::TAU;
+    ((turn.rem_euclid(1.) * 128.).round() as u32 % 128 * 2) | ((near * 255.) as u32) << 8
 }
 
 #[cfg(not(windows))]
@@ -198,6 +257,9 @@ fn paint(_: Bounds<Pixels>, _: Kind, _: AbsoluteLength, _: &mut Window, _: &mut 
 mod desktop {
     use super::*;
     pub fn picture(_: u32) -> Option<(Arc<RenderImage>, [f32; 4])> {
+        None
+    }
+    pub fn behind() -> Option<(Arc<RenderImage>, [f32; 4])> {
         None
     }
 }
@@ -231,6 +293,16 @@ mod desktop {
         fn PrintWindow(hwnd: isize, dc: isize, flags: u32) -> i32;
         fn GetDC(hwnd: isize) -> isize;
         fn ReleaseDC(hwnd: isize, dc: isize) -> i32;
+        fn GetWindow(hwnd: isize, which: u32) -> isize;
+        fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
+        fn IsWindowVisible(hwnd: isize) -> i32;
+        fn IsIconic(hwnd: isize) -> i32;
+        fn IsHungAppWindow(hwnd: isize) -> i32;
+        fn GetWindowThreadProcessId(hwnd: isize, process: *mut u32) -> u32;
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmGetWindowAttribute(hwnd: isize, attribute: u32, value: *mut c_void, size: u32) -> i32;
     }
     #[link(name = "gdi32")]
     unsafe extern "system" {
@@ -250,8 +322,105 @@ mod desktop {
         (unsafe { ClientToScreen(w.hwnd.get(), &mut p) } != 0).then_some((p[0] as f32, p[1] as f32))
     }
 
+    /// The main window, for the thread that looks at what is behind it.
+    static WINDOW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+    pub fn note_window(window: &Window) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(RawWindowHandle::Win32(w)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+            WINDOW.store(w.hwnd.get(), std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Where a window shows on the screen, without the invisible edges it is resized by.
+    fn shown_at(hwnd: isize) -> Option<Rect> {
+        const EXTENDED_FRAME_BOUNDS: u32 = 9;
+        let mut r = Rect::default();
+        let failed = unsafe { DwmGetWindowAttribute(hwnd, EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size_of::<Rect>() as u32) };
+        (failed == 0 && r.2 > r.0 && r.3 > r.1).then_some(r)
+    }
+
+    /// Whether another app's window can be seen and may be asked for its picture.
+    fn solid(hwnd: isize) -> bool {
+        const EXSTYLE: i32 = -20;
+        // click-through and layered ones are mostly clear overlays, which would come out black
+        const TRANSPARENT_OR_LAYERED: i32 = 0x20 | 0x8_0000;
+        const CLOAKED: u32 = 14;
+        let (mut cloaked, mut process) = (0u32, 0u32);
+        unsafe {
+            DwmGetWindowAttribute(hwnd, CLOAKED, (&raw mut cloaked).cast(), 4);
+            GetWindowThreadProcessId(hwnd, &mut process);
+            cloaked == 0
+                && process != std::process::id()
+                && IsWindowVisible(hwnd) != 0
+                && IsIconic(hwnd) == 0
+                && IsHungAppWindow(hwnd) == 0
+                && GetWindowLongW(hwnd, EXSTYLE) & TRANSPARENT_OR_LAYERED == 0
+        }
+    }
+
+    /// What is behind the main window at half size, and the screen area it covers.
+    /// shortcut: one picture every 2 s, so a video behind the glass jumps in the bent
+    /// edges; Windows.Graphics.Capture per window if that must be smooth.
+    pub fn behind() -> Option<(Arc<RenderImage>, [f32; 4])> {
+        const NEXT: u32 = 2;
+        let mut hwnd = WINDOW.load(std::sync::atomic::Ordering::Relaxed);
+        if hwnd == 0 {
+            return None;
+        }
+        let me = shown_at(hwnd)?;
+        // a little more than the window, for its outer edges and small moves
+        let area = Rect(me.0 - 200, me.1 - 200, me.2 + 200, me.3 + 200);
+        let mut layers: Vec<(isize, Rect)> = Vec::new();
+        let mut covered = false;
+        for _ in 0..500 {
+            hwnd = unsafe { GetWindow(hwnd, NEXT) };
+            if hwnd == 0 || covered {
+                break;
+            }
+            if !solid(hwnd) {
+                continue;
+            }
+            let Some(r) = shown_at(hwnd) else { continue };
+            let hidden = |o: &(isize, Rect)| o.1.0 <= r.0 && o.1.1 <= r.1 && o.1.2 >= r.2 && o.1.3 >= r.3;
+            if r.0 >= area.2 || r.2 <= area.0 || r.1 >= area.3 || r.3 <= area.1 || layers.iter().any(hidden) {
+                continue;
+            }
+            covered = r.0 <= area.0 && r.1 <= area.1 && r.2 >= area.2 && r.3 >= area.3;
+            layers.push((hwnd, r));
+        }
+        let mut out = image::RgbaImage::new(((area.2 - area.0) / 2) as u32, ((area.3 - area.1) / 2) as u32);
+        let mut put = |full: image::RgbaImage, at: [f32; 4], shown: &Rect| {
+            let (x, y) = ((shown.0 - at[0] as i32).max(0) as u32, (shown.1 - at[1] as i32).max(0) as u32);
+            let (w, h) = ((shown.2 - shown.0) as u32, (shown.3 - shown.1) as u32);
+            let cut = image::imageops::crop_imm(&full, x, y, w, h).to_image();
+            let small = image::imageops::thumbnail(&cut, (cut.width() / 2).max(1), (cut.height() / 2).max(1));
+            image::imageops::replace(&mut out, &small, ((shown.0 - area.0) / 2) as i64, ((shown.1 - area.1) / 2) as i64);
+        };
+        if !covered && let Some((full, at)) = shell() {
+            let all = Rect(at[0] as i32, at[1] as i32, (at[0] + at[2]) as i32, (at[1] + at[3]) as i32);
+            put(full, at, &all);
+        }
+        for (hwnd, shown) in layers.iter().rev() {
+            if let Some((full, at)) = print(*hwnd) {
+                put(full, at, shown);
+            }
+        }
+        let area = [area.0 as f32, area.1 as f32, out.width() as f32 * 2., out.height() as f32 * 2.];
+        Some((Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(out)])), area))
+    }
+
     /// The desktop at half size, blurred by `frost` (0–100), and the screen area it covers.
     pub fn picture(frost: u32) -> Option<(Arc<RenderImage>, [f32; 4])> {
+        let (full, area) = shell()?;
+        let (w, h) = ((full.width() / 2).max(1), (full.height() / 2).max(1));
+        let small = image::imageops::thumbnail(&full, w, h);
+        let small = if frost == 0 { small } else { image::imageops::fast_blur(&small, frost.min(100) as f32 * 0.24) };
+        Some((Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(small)])), area))
+    }
+
+    /// The desktop's own picture.
+    fn shell() -> Option<(image::RgbaImage, [f32; 4])> {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let (progman, worker) = (wide("Progman"), wide("WorkerW"));
         let shell = unsafe { FindWindowExW(0, 0, progman.as_ptr(), std::ptr::null()) };
@@ -260,14 +429,14 @@ mod desktop {
         }
         // the wallpaper's own window where there is one; the shell's shows the icons too
         let wallpaper = unsafe { FindWindowExW(shell, 0, worker.as_ptr(), std::ptr::null()) };
-        let (full, area) = [wallpaper, shell].into_iter().filter(|h| *h != 0).find_map(print)?;
-        let (w, h) = ((full.width() / 2).max(1), (full.height() / 2).max(1));
-        let small = image::imageops::thumbnail(&full, w, h);
-        let small = if frost == 0 { small } else { image::imageops::fast_blur(&small, frost.min(100) as f32 * 0.24) };
-        Some((Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(small)])), area))
+        let drawn = |p: &(image::RgbaImage, _)| {
+            let first = p.0.as_raw()[..3].to_vec();
+            p.0.as_raw().chunks_exact(4).step_by(997).any(|c| c[..3] != first)
+        };
+        [wallpaper, shell].into_iter().filter(|h| *h != 0).find_map(|h| print(h).filter(drawn))
     }
 
-    /// A window's picture (blue first, as GPUI wants it); None when it comes out one flat colour.
+    /// A window's picture (blue first, as GPUI wants it).
     fn print(hwnd: isize) -> Option<(image::RgbaImage, [f32; 4])> {
         let mut r = Rect::default();
         if unsafe { GetWindowRect(hwnd, &mut r) } == 0 {
@@ -300,10 +469,6 @@ mod desktop {
             ReleaseDC(0, screen);
         }
         let mut pixels = pixels?;
-        let first = [pixels[0], pixels[1], pixels[2]];
-        if pixels.chunks_exact(4).step_by(997).all(|p| p[..3] == first) {
-            return None;
-        }
         pixels.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
         let area = [r.0 as f32, r.1 as f32, w as f32, h as f32];
         Some((image::RgbaImage::from_raw(w as u32, h as u32, pixels)?, area))
@@ -382,7 +547,20 @@ pub fn bead_end() -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, STYLES, TINTS, pack};
+    use super::{Kind, STYLES, TINTS, light, pack};
+    use super::{Bounds, point, px, size};
+
+    #[test]
+    fn the_light_comes_from_the_pointer_when_it_is_near() {
+        let pane = Bounds::new(point(px(100.), px(100.)), size(px(200.), px(40.)));
+        let at = |x: f32, y: f32| light(pane, point(px(x), px(y)));
+        // far away: weak, from the upper left (7/8 of a turn), wherever the pointer is
+        assert_eq!(at(900., 900.), 224);
+        assert_eq!(at(900., 900.), at(10., 700.));
+        // over it: full, from its right, its bottom, its top
+        assert_eq!((at(299., 120.), at(200., 139.), at(200., 101.)), (255 << 8 | 64, 255 << 8 | 128, 255 << 8));
+        assert_eq!(light(Bounds::default(), point(px(0.), px(0.))) & !0xffff, 0);
+    }
 
     #[test]
     fn lens_settings_stay_in_their_own_bits() {

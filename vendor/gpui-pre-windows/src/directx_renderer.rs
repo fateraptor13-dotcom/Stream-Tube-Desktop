@@ -79,6 +79,9 @@ struct DirectXResources {
     path_intermediate_msaa_texture: ID3D11Texture2D,
     path_intermediate_msaa_view: Option<ID3D11RenderTargetView>,
 
+    // Stream Tube patch: a copy of the picture so far, for glass to bend; made on first use
+    behind: Option<(ID3D11Texture2D, Option<ID3D11ShaderResourceView>)>,
+
     // Cached viewport
     viewport: D3D11_VIEWPORT,
 }
@@ -382,7 +385,17 @@ impl DirectXRenderer {
                     self.draw_subpixel_sprites(texture_id, range.start, range.len())
                 }
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => {
-                    self.draw_polychrome_sprites(texture_id, range.start, range.len())
+                    // Stream Tube patch: glass bends what is drawn before it, so it needs a copy of that
+                    let mut start = range.start;
+                    for i in range.clone() {
+                        if !scene.polychrome_sprites[i].bends_the_page() {
+                            continue;
+                        }
+                        self.draw_polychrome_sprites(texture_id, start, i - start)?;
+                        self.copy_behind(&scene.polychrome_sprites[i])?;
+                        start = i;
+                    }
+                    self.draw_polychrome_sprites(texture_id, start, range.end - start)
                 }
                 PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
             }
@@ -787,6 +800,53 @@ impl DirectXRenderer {
         )
     }
 
+    /// Copies the part of the picture `lens` can show to where its shader reads it.
+    fn copy_behind(&mut self, lens: &PolychromeSprite) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_mut().context("resources missing")?;
+        let (width, height) = (resources.viewport.Width, resources.viewport.Height);
+        if resources.behind.is_none() {
+            resources.behind = Some(create_behind_texture(
+                &devices.device,
+                width as u32,
+                height as u32,
+            )?);
+        }
+        let (texture, view) = resources.behind.as_ref().expect("made above");
+        let target = resources
+            .render_target
+            .as_ref()
+            .context("render target missing")?;
+        const MARGIN: f32 = 64.0;
+        let (origin, size) = (lens.bounds.origin, lens.bounds.size);
+        let left = (origin.x.0 - MARGIN).clamp(0.0, width) as u32;
+        let top = (origin.y.0 - MARGIN).clamp(0.0, height) as u32;
+        let right = (origin.x.0 + size.width.0 + MARGIN).clamp(0.0, width) as u32;
+        let bottom = (origin.y.0 + size.height.0 + MARGIN).clamp(0.0, height) as u32;
+        if left >= right || top >= bottom {
+            return Ok(());
+        }
+        let area = D3D11_BOX {
+            left,
+            top,
+            front: 0,
+            right,
+            bottom,
+            back: 1,
+        };
+        unsafe {
+            let context = &devices.device_context;
+            context.CopySubresourceRegion(texture, 0, left, top, 0, target, 0, Some(&area));
+            if lens.blurs_the_page()
+                && let Some(view) = view
+            {
+                context.GenerateMips(view);
+            }
+            context.PSSetShaderResources(2, Some(slice::from_ref(view)));
+        }
+        Ok(())
+    }
+
     fn draw_polychrome_sprites(
         &mut self,
         texture_id: AtlasTextureId,
@@ -908,6 +968,7 @@ impl DirectXResources {
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
             path_intermediate_srv,
+            behind: None,
             viewport,
         })
     }
@@ -934,6 +995,7 @@ impl DirectXResources {
         self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
         self.path_intermediate_msaa_view = path_intermediate_msaa_view;
         self.path_intermediate_srv = path_intermediate_srv;
+        self.behind = None;
         self.viewport = viewport;
         Ok(())
     }
@@ -1434,6 +1496,34 @@ fn create_path_intermediate_texture(
     unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut shader_resource_view))? };
 
     Ok((texture, Some(shader_resource_view.unwrap())))
+}
+
+fn create_behind_texture(
+    device: &ID3D11Device,
+    width: u32,
+    height: u32,
+) -> Result<(ID3D11Texture2D, Option<ID3D11ShaderResourceView>)> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        // full size to 1/8; fewer in a tiny window, which can't be halved that often
+        MipLevels: (32 - width.max(height).leading_zeros()).min(4),
+        ArraySize: 1,
+        Format: RENDER_TARGET_FORMAT,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+    };
+    let (mut texture, mut view) = (None, None);
+    unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture))? };
+    let texture = texture.context("creating the glass texture")?;
+    unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut view))? };
+    Ok((texture, view))
 }
 
 #[inline]

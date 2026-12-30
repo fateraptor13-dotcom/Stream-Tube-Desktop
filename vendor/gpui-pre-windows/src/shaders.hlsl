@@ -1260,7 +1260,10 @@ static const float3 LENS_TINTS[8] = {
     float3(0.10, 0.11, 0.16), float3(0.94, 0.44, 0.62), float3(0.96, 0.60, 0.14), float3(0.04, 0.36, 0.54),
 };
 
-float3 lens_sample(float2 pt, PolychromeSprite sprite) {
+// What this window has drawn so far, premultiplied, with smaller copies for blurring.
+Texture2D<float4> t_behind: register(t2);
+
+float4 lens_sample(float2 pt, PolychromeSprite sprite) {
     float2 picture_origin = float2(sprite.corner_radii.top_left, sprite.corner_radii.top_right);
     float2 picture_size = float2(sprite.corner_radii.bottom_right, sprite.corner_radii.bottom_left);
     float2 tile_size = float2(sprite.tile.bounds.size);
@@ -1268,104 +1271,133 @@ float3 lens_sample(float2 pt, PolychromeSprite sprite) {
     t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
     // half a texel in, so nothing next to the tile shows
     float2 texel = clamp((pt - picture_origin) / picture_size * tile_size, 0.5, tile_size - 0.5);
-    return t_sprite.SampleLevel(s_sprite, (float2(sprite.tile.bounds.origin) + texel) / atlas_size, 0).rgb;
+    return t_sprite.SampleLevel(s_sprite, (float2(sprite.tile.bounds.origin) + texel) / atlas_size, 0);
 }
 
+// The page at `pt`, and through its clear parts the picture of what is behind the window.
+float3 lens_behind(float2 pt, PolychromeSprite sprite, float3 body, float level) {
+    float2 size;
+    t_behind.GetDimensions(size.x, size.y);
+    float4 page = t_behind.SampleLevel(s_sprite, clamp(pt, 1.0, size - 1.0) / size, level);
+    float4 desk = lens_sample(pt, sprite);
+    return page.rgb + (1.0 - page.a) * lerp(body, desk.rgb, desk.a);
+}
+
+float lens_ring(float depth, float at, float width) {
+    float x = (depth - at) / width;
+    return exp(-x * x);
+}
+
+void lens_over(inout float4 under, float3 color, float alpha) {
+    under = float4(color * alpha, alpha) + under * (1.0 - alpha);
+}
+
+// The bending, the drop's light and the prism edge are ported from "liquid-glass"
+// (refract.frag, droplet.frag, chromeedge.frag), Copyright (c) 2026 sudarshanmg, MIT;
+// the licence is in third_party/liquid-glass.
 float4 lens_fragment(float2 pt, PolychromeSprite sprite) {
     float bend = float(sprite.pad & 255u) / 255.0;
     float radius = float((sprite.pad >> 8) & 255u);
     uint tint_index = (sprite.pad >> 16) & 7u;
     bool light = ((sprite.pad >> 19) & 1u) != 0u;
     uint kind = (sprite.pad >> 20) & 3u;
-    // nothing to bend: light and tint over what Windows shows behind the window
+    // no picture on the window's own sheet: Windows shows what is behind it
     bool see_through = ((sprite.pad >> 23) & 1u) != 0u;
     float frost = float((sprite.pad >> 24) & 127u) / 100.0;
-    bool floating = kind == 3u;
-    if (floating) {
-        kind = 1u;
-    }
+
     float3 body = light ? float3(0.96, 0.97, 0.98) : float3(0.055, 0.06, 0.075);
     if (tint_index != 0u) {
         body = lerp(body, light ? lerp(1.0, LENS_TINTS[tint_index], 0.45) : LENS_TINTS[tint_index] * 0.42, 0.55);
     }
-    // the window's own sheet covers every pixel of every frame: done before the edge maths
-    if (see_through && kind == 0u) {
-        return float4(body, sprite.opacity * lerp(light ? 0.50 : 0.42, 0.88, frost));
+    // this covers every pixel of every frame: done before the edge maths
+    if (kind == 0u) {
+        if (see_through) {
+            return float4(body, sprite.opacity * lerp(light ? 0.50 : 0.42, 0.88, frost));
+        }
+        float3 color = lens_sample(pt, sprite).rgb;
+        // keep text readable over any picture: bright parts are held down (or dark ones up)
+        float luminance = dot(color, GRAYSCALE_FACTORS);
+        color = light ? 1.0 - (1.0 - color) * 0.30 / (1.30 - luminance) : color * 0.32 / (0.32 + luminance);
+        return float4(tint_index != 0u ? lerp(color, body, 0.30) : color, sprite.opacity);
     }
 
     float2 half_size = sprite.bounds.size / 2.0;
-    float2 center_to_point = pt - (sprite.bounds.origin + half_size);
+    float2 from_center = pt - (sprite.bounds.origin + half_size);
     float smaller = min(half_size.x, half_size.y);
     radius = min(radius, smaller);
-    float2 corner = abs(center_to_point) - half_size + radius;
+    float2 corner = abs(from_center) - half_size + radius;
     float distance = quad_sdf_impl(corner, radius);
+    float depth = -distance;
 
     // the way out of the pane at its nearest edge
     float2 outward = all(corner > 0.0) ? corner / max(length(corner), 0.001)
         : (corner.x > corner.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
-    outward *= float2(center_to_point.x < 0.0 ? -1.0 : 1.0, center_to_point.y < 0.0 ? -1.0 : 1.0);
+    outward *= float2(from_center.x < 0.0 ? -1.0 : 1.0, from_center.y < 0.0 ? -1.0 : 1.0);
 
-    // 0 on the flat top, 1 at the edge, rising like the side of a drop
-    float bevel = min(smaller, kind == 2u ? 14.0 : 30.0);
-    float slope = saturate(1.0 + distance / bevel);
-    float curve = 1.0 - sqrt(saturate(1.0 - slope * slope));
-
-    // lit from the upper left; the far edge catches the light that went through
-    float facing = dot(outward, float2(-0.555, -0.832));
-    float rim = smoothstep(-2.2, -0.8, distance);
-    float shine = facing > 0.0 ? facing * facing * 0.80 : facing * facing * 0.42;
-    float glow = curve * (facing > 0.0 ? 0.22 : 0.10) * abs(facing);
-    float down = saturate((pt.y - sprite.bounds.origin.y) / sprite.bounds.size.y);
-    float sheen = 0.05 * (1.0 - down) * (1.0 - down);
-
-    if (see_through) {
-        // panels lift off the window's own sheet; menus must hide the page under them
-        float cover = kind == 2u ? 0.0 : floating ? 0.95 : light ? 0.30 : 0.07;
-        float3 fill = floating || light ? body + (light ? 0.0 : 0.05) : lerp(1.0, body, 0.25);
-        float lit = saturate(rim * (0.10 + shine) + (glow * 1.6 + curve * 0.05) * (0.3 + bend) + (kind == 2u ? 0.0 : sheen));
-        // the light splits a little where the edge is steepest, as in a prism
-        float3 light_color = 1.0 + float3(0.0, -0.06, -0.14) * bend * curve * (1.0 - rim) * facing;
-        float coverage = 1.0 - (1.0 - cover) * (1.0 - lit);
-        float3 mixed = lerp(fill, light_color, saturate(lit / max(coverage, 0.001)));
-        return float4(saturate(mixed), sprite.opacity * coverage * saturate(0.5 - distance));
+    // near the rim, what lies just outside the edge is pulled in, each colour a little differently
+    float band = min(18.0, smaller * 0.8);
+    float t = saturate(1.0 + distance / band);
+    float curve = t * t * t;
+    float2 at = pt + outward * curve * band * 1.4 * bend;
+    float2 split = outward * curve * 3.0 * bend;
+    float bent_alpha = saturate(curve * 0.9) * saturate(bend * 4.0);
+    float3 bent = 0.0;
+    if (bent_alpha > 0.004) {
+        bent = float3(lens_behind(at + split, sprite, body, 0.0).r,
+                      lens_behind(at, sprite, body, 0.0).g,
+                      lens_behind(at - split, sprite, body, 0.0).b);
     }
 
-    float3 color;
-    if (kind == 0u) {
-        color = lens_sample(pt, sprite);
-    } else {
-        // the edge shows what lies further in, each colour bent a little differently
-        float2 shift = -outward * curve * bend * bevel * 2.6;
-        color = float3(lens_sample(pt + shift * 0.88, sprite).r,
-                       lens_sample(pt + shift, sprite).g,
-                       lens_sample(pt + shift * 1.12, sprite).b);
+    float4 glass = 0.0;
+    if (kind == 3u) {
+        // over the page: frosted here, since Windows only blurs what is behind the window
+        float3 soft = 0.0;
+        [unroll] for (uint i = 0u; i < 12u; i++) {
+            float turn = float(i) * 2.39996;
+            soft += lens_behind(pt + float2(cos(turn), sin(turn)) * sqrt((float(i) + 0.5) / 12.0) * 26.0, sprite, body, 3.0);
+        }
+        soft /= 12.0;
+        float luminance = dot(soft, GRAYSCALE_FACTORS);
+        soft = light ? 1.0 - (1.0 - soft) * 0.25 / (1.25 - luminance) : soft * 0.40 / (0.40 + luminance);
+        glass = float4(lerp(soft, body, lerp(0.42, 0.72, frost)), 1.0);
+    } else if (kind == 1u) {
+        lens_over(glass, light ? body : lerp(1.0, body, 0.25), light ? 0.30 : 0.05);
     }
+    lens_over(glass, bent, bent_alpha);
 
-    // keep text readable over any picture: bright parts are held down (or dark ones up)
-    float luminance = dot(color, GRAYSCALE_FACTORS);
-    if (light) {
-        float keep = kind == 0u ? 0.30 : 0.22;
-        color = 1.0 - (1.0 - color) * keep / (keep + 1.0 - luminance);
-    } else {
-        float cap = kind == 0u ? 0.32 : 0.56;
-        color = color * cap / (cap + luminance) + (kind == 0u ? 0.0 : 0.035);
-    }
-    if (tint_index != 0u) {
-        float3 tint = LENS_TINTS[tint_index];
-        color = lerp(color, light ? lerp(1.0, tint, 0.45) : tint * 0.42, kind == 0u ? 0.30 : 0.38);
-    }
-    if (kind == 0u) {
-        return float4(color, sprite.opacity);
-    }
+    // one light, `grayscale` says from where: up is 0, clockwise
+    float angle = float(sprite.grayscale & 255u) / 256.0 * 6.2831853;
+    float power = lerp(0.45, 1.0, float((sprite.grayscale >> 8) & 255u) / 255.0) * (light ? 0.6 : 1.0);
+    float off = atan2(from_center.x / half_size.x, -from_center.y / half_size.y) - angle;
+    off -= 6.2831853 * round(off / 6.2831853);
+    float near = exp(-off * off / 0.3025);
+    float far_off = 3.1415927 - abs(off);
+    float far = exp(-far_off * far_off / 0.49);
+    float scale = min(half_size.y, 24.0) / 24.0;
 
-    color = lerp(color, 1.0, saturate(rim * (0.10 + shine) + glow + sheen));
-    color *= 1.0 - 0.18 * curve * saturate(-facing) * (1.0 - rim);
+    // the lens darkens toward its edge
+    lens_over(glass, 0.0, 0.14 * exp(-depth / (14.0 * scale)) * power);
 
-    float alpha = sprite.opacity * saturate(0.5 - distance);
-    if (kind == 2u) {
-        alpha *= saturate(curve * 0.85 + rim * (0.25 + shine));
-    }
-    return float4(color, alpha);
+    // it enters as a thin line split into colours, and gathers on the far side
+    float3 shine = float3(lens_ring(depth, 1.4 * scale, 0.8 * scale),
+                          lens_ring(depth, 1.8 * scale, 0.8 * scale),
+                          lens_ring(depth, 2.2 * scale, 0.8 * scale)) * near * 0.5;
+    shine += (float3(1.0, 0.82, 0.58) * lens_ring(depth, 3.2 * scale, 1.5 * scale) * 0.32
+            + float3(0.5, 0.66, 1.0) * lens_ring(depth, 5.6 * scale, 1.6 * scale) * 0.18) * far;
+    // the prism on the edge itself: blue, a white core, warm
+    float degrees_off = off * 57.29578;
+    float3 prism = lerp(float3(1.0, 1.0, 1.0), float3(0.35, 0.55, 1.0), saturate((-degrees_off - 2.0) / 7.0));
+    prism = lerp(prism, float3(1.0, 0.63, 0.31), saturate((degrees_off - 1.0) / 7.0));
+    prism *= saturate((16.0 - abs(degrees_off)) / 7.0);
+    float edge = 1.0 - smoothstep(0.75, 1.35, abs(distance + 0.75));
+    shine += prism * (edge + lens_ring(depth, 0.0, 3.2) * 0.32) * 0.8;
+    shine = saturate(shine * power);
+    // and a hairline all the way round, so the shape reads with no light on it
+    lens_over(glass, light ? 0.0 : 1.0, edge * (light ? 0.10 : 0.09 + 0.10 * near));
+    float lit = max(shine.r, max(shine.g, shine.b));
+    glass = float4(shine, lit) + glass * (1.0 - lit);
+
+    return float4(saturate(glass.rgb / max(glass.a, 0.001)), glass.a * sprite.opacity * saturate(0.5 - distance));
 }
 
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {

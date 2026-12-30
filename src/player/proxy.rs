@@ -1624,6 +1624,8 @@ mod range_prefetch_tests {
     use std::time::{Duration, Instant};
 
     fn request(socket: &TcpStream) -> String {
+        // on Windows it inherits "non-blocking" from the listener
+        socket.set_nonblocking(false).unwrap();
         socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
         let mut reader = BufReader::new(socket);
         let mut request = String::new();

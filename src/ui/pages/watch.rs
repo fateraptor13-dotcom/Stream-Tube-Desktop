@@ -986,6 +986,8 @@ impl WatchPage {
                                             .text_sm()
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.text)
+                                            .relative()
+                                            .children(crate::ui::glass::pane(crate::ui::glass::Kind::Rim, px(999.), cx))
                                             .child(
                                                 div()
                                                     .id("w-like")

@@ -28,7 +28,7 @@ pub type DrawOrder = u32;
 /// `0` or `1` by construction; shaders read it as a `u32`/`uint`.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct PaddedBool32(u32);
+pub struct PaddedBool32(pub(crate) u32);
 
 impl From<bool> for PaddedBool32 {
     fn from(value: bool) -> Self {
@@ -755,6 +755,18 @@ pub struct PolychromeSprite {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub corner_radii: Corners<ScaledPixels>,
+}
+
+impl PolychromeSprite {
+    /// Stream Tube patch: a lens (see `Window::paint_lens`) other than the window's own sheet.
+    pub fn bends_the_page(&self) -> bool {
+        self.pad != 0 && (self.pad >> 20) & 3 != 0
+    }
+
+    /// Stream Tube patch: a lens that also frosts the page under it.
+    pub fn blurs_the_page(&self) -> bool {
+        self.pad != 0 && (self.pad >> 20) & 3 == 3
+    }
 }
 
 impl From<PolychromeSprite> for Primitive {

@@ -5327,10 +5327,12 @@ impl Render for AppView {
             root = root.child(self.render_topbar(window, cx)).children(self.render_tabs(cx)).children(incognito_banner).child(
                 div()
                     .flex()
+                    // the page first: the bar's glass bends what is drawn before it
+                    .flex_row_reverse()
                     .flex_1()
                     .min_h_0()
-                    .children(sidebar)
-                    .child(page_area.flex_1().min_w_0().h_full()),
+                    .child(page_area.flex_1().min_w_0().h_full())
+                    .children(sidebar),
             );
             // Shorts keep their own player
             if super::music::on(cx) && !is_shorts {
