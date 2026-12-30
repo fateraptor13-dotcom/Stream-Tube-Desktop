@@ -48,6 +48,8 @@ pub struct Settings {
     pub glass: bool,
     /// with `glass`: panes that bend a picture of the desktop, instead of only a blur
     pub glass_liquid: bool,
+    /// with `glass_liquid`: show the desktop wallpaper instead of what is behind the window
+    pub glass_wallpaper: bool,
     /// percent, clear to frosted
     pub glass_frost: u32,
     /// percent
@@ -299,6 +301,7 @@ impl Default for Settings {
             theme: "dark".into(),
             glass: false,
             glass_liquid: true,
+            glass_wallpaper: false,
             glass_frost: 20,
             glass_refraction: 80,
             glass_tint: 0,

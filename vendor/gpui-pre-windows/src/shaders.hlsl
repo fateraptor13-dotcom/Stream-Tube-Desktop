@@ -1277,6 +1277,21 @@ float4 lens_fragment(float2 pt, PolychromeSprite sprite) {
     uint tint_index = (sprite.pad >> 16) & 7u;
     bool light = ((sprite.pad >> 19) & 1u) != 0u;
     uint kind = (sprite.pad >> 20) & 3u;
+    // nothing to bend: light and tint over what Windows shows behind the window
+    bool see_through = ((sprite.pad >> 23) & 1u) != 0u;
+    float frost = float((sprite.pad >> 24) & 127u) / 100.0;
+    bool floating = kind == 3u;
+    if (floating) {
+        kind = 1u;
+    }
+    float3 body = light ? float3(0.96, 0.97, 0.98) : float3(0.055, 0.06, 0.075);
+    if (tint_index != 0u) {
+        body = lerp(body, light ? lerp(1.0, LENS_TINTS[tint_index], 0.45) : LENS_TINTS[tint_index] * 0.42, 0.55);
+    }
+    // the window's own sheet covers every pixel of every frame: done before the edge maths
+    if (see_through && kind == 0u) {
+        return float4(body, sprite.opacity * lerp(light ? 0.50 : 0.42, 0.88, frost));
+    }
 
     float2 half_size = sprite.bounds.size / 2.0;
     float2 center_to_point = pt - (sprite.bounds.origin + half_size);
@@ -1294,6 +1309,26 @@ float4 lens_fragment(float2 pt, PolychromeSprite sprite) {
     float bevel = min(smaller, kind == 2u ? 14.0 : 30.0);
     float slope = saturate(1.0 + distance / bevel);
     float curve = 1.0 - sqrt(saturate(1.0 - slope * slope));
+
+    // lit from the upper left; the far edge catches the light that went through
+    float facing = dot(outward, float2(-0.555, -0.832));
+    float rim = smoothstep(-2.2, -0.8, distance);
+    float shine = facing > 0.0 ? facing * facing * 0.80 : facing * facing * 0.42;
+    float glow = curve * (facing > 0.0 ? 0.22 : 0.10) * abs(facing);
+    float down = saturate((pt.y - sprite.bounds.origin.y) / sprite.bounds.size.y);
+    float sheen = 0.05 * (1.0 - down) * (1.0 - down);
+
+    if (see_through) {
+        // panels lift off the window's own sheet; menus must hide the page under them
+        float cover = kind == 2u ? 0.0 : floating ? 0.95 : light ? 0.30 : 0.07;
+        float3 fill = floating || light ? body + (light ? 0.0 : 0.05) : lerp(1.0, body, 0.25);
+        float lit = saturate(rim * (0.10 + shine) + (glow * 1.6 + curve * 0.05) * (0.3 + bend) + (kind == 2u ? 0.0 : sheen));
+        // the light splits a little where the edge is steepest, as in a prism
+        float3 light_color = 1.0 + float3(0.0, -0.06, -0.14) * bend * curve * (1.0 - rim) * facing;
+        float coverage = 1.0 - (1.0 - cover) * (1.0 - lit);
+        float3 mixed = lerp(fill, light_color, saturate(lit / max(coverage, 0.001)));
+        return float4(saturate(mixed), sprite.opacity * coverage * saturate(0.5 - distance));
+    }
 
     float3 color;
     if (kind == 0u) {
@@ -1323,13 +1358,6 @@ float4 lens_fragment(float2 pt, PolychromeSprite sprite) {
         return float4(color, sprite.opacity);
     }
 
-    // lit from the upper left; the far edge catches the light that went through
-    float facing = dot(outward, float2(-0.555, -0.832));
-    float rim = smoothstep(-2.2, -0.8, distance);
-    float shine = facing > 0.0 ? facing * facing * 0.80 : facing * facing * 0.42;
-    float glow = curve * (facing > 0.0 ? 0.22 : 0.10) * abs(facing);
-    float down = saturate((pt.y - sprite.bounds.origin.y) / sprite.bounds.size.y);
-    float sheen = 0.05 * (1.0 - down) * (1.0 - down);
     color = lerp(color, 1.0, saturate(rim * (0.10 + shine) + glow + sheen));
     color *= 1.0 - 0.18 * curve * saturate(-facing) * (1.0 - rim);
 

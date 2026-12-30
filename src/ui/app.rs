@@ -247,7 +247,7 @@ mod miniplayer_tests {
 
 /// Lets the blurred desktop through the main window while the glass look is on.
 fn set_glass(window: &Window, cx: &App) {
-    window.set_background_appearance(if pal(cx).glass && !glass::active(cx) { WindowBackgroundAppearance::Blurred } else { WindowBackgroundAppearance::Opaque });
+    window.set_background_appearance(if pal(cx).glass { glass::backdrop(cx) } else { WindowBackgroundAppearance::Opaque });
 }
 
 pub fn navigate(route: Route, window: &mut Window, cx: &mut App) {
@@ -1829,7 +1829,7 @@ impl AppView {
         subs.push(cx.observe_global::<crate::ui::pip::PipWindow>(|_, cx| cx.notify()));
         subs.push(cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
             // the glass shows the part of the desktop the window is over
-            if glass::active(cx) {
+            if glass::follows_window(cx) {
                 window.refresh();
             }
             // persist placement at most twice a second while the user drags/resizes
@@ -3411,7 +3411,7 @@ impl AppView {
                             .shadow_2xl()
                             .flex()
                             .flex_col()
-                            .children(glass::pane(glass::Kind::Pane, rems(0.75), cx))
+                            .children(glass::pane(glass::Kind::Float, rems(0.75), cx))
                             .child(
                                 div()
                                     .flex()
@@ -3943,7 +3943,7 @@ impl AppView {
                                     .border_1()
                                     .border_color(p.border)
                                     .shadow_lg()
-                                    .children(glass::pane(glass::Kind::Pane, rems(0.75), cx))
+                                    .children(glass::pane(glass::Kind::Float, rems(0.75), cx))
                                     .children(suggestions.into_iter().enumerate().map(|(i, s)| {
                                         let is_hist = hist.contains(&s);
                                         let s2 = s.clone();
@@ -4426,7 +4426,7 @@ impl AppView {
                         .border_color(p.border)
                         .shadow_2xl()
                         .occlude()
-                        .children(glass::pane(glass::Kind::Pane, px(0.), cx))
+                        .children(glass::pane(glass::Kind::Float, px(0.), cx))
                         .child(side)
                         .with_animation(
                             "drawer-slide-in",
@@ -5069,7 +5069,7 @@ impl AppView {
                     .text_color(if glass::active(cx) { p.text } else { white() })
                     .shadow_lg()
                     .relative()
-                    .children(glass::pane(glass::Kind::Pane, rems(0.5), cx))
+                    .children(glass::pane(glass::Kind::Float, rems(0.5), cx))
                     .child(t.text.clone())
                     .when_some(t.action.clone(), |d, (label, f)| {
                         let id = t.id;
@@ -5186,7 +5186,7 @@ impl Render for AppView {
             .relative()
             .flex()
             .flex_col()
-            .bg(if fullscreen && p.glass { black().into() } else { p.sheet() })
+            .bg(if fullscreen && p.glass { black().into() } else { glass::fill(p.sheet(), cx) })
             .text_color(p.text)
             .font_family(".SystemUIFont")
             .capture_key_down(cx.listener(Self::capture_fullscreen_escape))

@@ -1,6 +1,7 @@
-//! The "Liquid 3D" glass look: panes that bend and tint a picture of the desktop.
-//! The picture is taken when the look is turned on and when the window is used again;
-//! the panes themselves are drawn by `Window::paint_lens` (a Stream Tube patch).
+//! The "Liquid 3D" glass look, drawn by `Window::paint_lens` (a Stream Tube patch).
+//! Normally the panes are see-through light and tint over what Windows shows, blurred,
+//! behind the window. With the wallpaper setting they bend a picture of the desktop,
+//! taken when that is turned on and when the window is used again.
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -39,6 +40,9 @@ struct Glass {
     frost: u32,
     refraction: u32,
     tint: u32,
+    wallpaper: bool,
+    /// one clear pixel: what the see-through panes are drawn with
+    blank: Option<Arc<RenderImage>>,
     shot: Option<Shot>,
     taken: Option<Instant>,
     taking: bool,
@@ -54,6 +58,8 @@ pub enum Kind {
     Pane = 1,
     /// only the rim, so what is under a button's middle stays visible
     Rim = 2,
+    /// a panel over the page; Windows can't blur the page itself, so it is nearly solid
+    Float = 3,
 }
 
 /// Follows the settings: takes a picture when the look needs a new one.
@@ -62,9 +68,12 @@ pub fn sync(cx: &mut App) {
     let dark = pal(cx).dark;
     let g = cx.default_global::<Glass>();
     let refrost = g.frost != s.glass_frost;
-    (g.dark, g.frost, g.refraction, g.tint) = (dark, s.glass_frost, s.glass_refraction, s.glass_tint);
+    (g.dark, g.frost, g.refraction, g.tint, g.wallpaper) = (dark, s.glass_frost, s.glass_refraction, s.glass_tint, s.glass_wallpaper);
     g.on = cfg!(windows) && s.glass && s.glass_liquid;
-    if !g.on {
+    if g.on && g.blank.is_none() {
+        g.blank = Some(Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(image::RgbaImage::new(1, 1))])));
+    }
+    if !g.on || !g.wallpaper {
         if let Some(old) = g.shot.take() {
             cx.drop_image(old.image, None);
         }
@@ -82,7 +91,7 @@ pub fn preview_refraction(v: u32, cx: &mut App) {
 /// A new picture when the window is used again: the wallpaper may have changed.
 pub fn refresh(cx: &mut App) {
     let g = cx.default_global::<Glass>();
-    if g.on && g.taken.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+    if g.on && g.wallpaper && g.taken.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
         take(cx);
     }
 }
@@ -99,7 +108,7 @@ fn take(cx: &mut App) {
         let _ = cx.update(|cx| {
             let g = cx.default_global::<Glass>();
             g.taking = false;
-            if !g.on {
+            if !g.on || !g.wallpaper {
                 return;
             }
             // the slider moved while this one was made
@@ -121,9 +130,24 @@ fn take(cx: &mut App) {
     .detach();
 }
 
-/// Whether the look is on and has its picture (without one, the frosted look shows).
+/// Whether the look is on and can be drawn (without a wallpaper picture, the frosted look shows).
 pub fn active(cx: &App) -> bool {
-    cx.try_global::<Glass>().is_some_and(|g| g.on && g.shot.is_some())
+    cx.try_global::<Glass>().is_some_and(|g| g.on && (!g.wallpaper || g.shot.is_some()))
+}
+
+/// What Windows shows through the window while the glass look is on.
+pub fn backdrop(cx: &App) -> WindowBackgroundAppearance {
+    match cx.try_global::<Glass>() {
+        Some(g) if active(cx) && g.wallpaper => WindowBackgroundAppearance::Opaque,
+        // fully clear: not even a blur
+        Some(g) if active(cx) && g.frost == 0 => WindowBackgroundAppearance::Transparent,
+        _ => WindowBackgroundAppearance::Blurred,
+    }
+}
+
+/// Whether the panes show the part of the desktop the window is over.
+pub fn follows_window(cx: &App) -> bool {
+    active(cx) && cx.global::<Glass>().wallpaper
 }
 
 /// `solid`, or nothing where a pane is drawn instead.
@@ -141,24 +165,30 @@ pub fn pane(kind: Kind, radius: impl Into<AbsoluteLength>, cx: &App) -> Option<A
 
 /// `el` with a pane behind it, for parts that scroll (a pane inside would scroll along).
 pub fn behind(el: impl IntoElement, radius: impl Into<AbsoluteLength>, cx: &App) -> Div {
-    div().relative().children(pane(Kind::Pane, radius, cx)).child(el)
+    div().relative().children(pane(Kind::Float, radius, cx)).child(el)
 }
 
 /// The shader's settings in one number; never 0, which means a plain picture.
-fn pack(kind: Kind, dark: bool, refraction: u32, tint: u32, radius: f32) -> u32 {
+/// `see_through` holds the frost when there is no picture to bend.
+fn pack(kind: Kind, dark: bool, refraction: u32, tint: u32, radius: f32, see_through: Option<u32>) -> u32 {
     let bend = refraction.min(100) * 255 / 100;
     let tint = if (tint as usize) < TINTS.len() { tint } else { 0 };
-    bend | (radius.clamp(0., 255.) as u32) << 8 | tint << 16 | (!dark as u32) << 19 | (kind as u32) << 20 | 1 << 31
+    bend | (radius.clamp(0., 255.) as u32) << 8 | tint << 16 | (!dark as u32) << 19 | (kind as u32) << 20 | see_through.map_or(0, |frost| 1 << 23 | frost.min(100) << 24) | 1 << 31
 }
 
 #[cfg(windows)]
 fn paint(bounds: Bounds<Pixels>, kind: Kind, radius: AbsoluteLength, window: &mut Window, cx: &mut App) {
     let Some(g) = cx.try_global::<Glass>() else { return };
-    let (Some(shot), Some((x, y))) = (&g.shot, desktop::origin(window)) else { return };
     let radius = f32::from(radius.to_pixels(window.rem_size())) * window.scale_factor();
-    let [ax, ay, w, h] = shot.area;
-    let params = pack(kind, g.dark, g.refraction, g.tint, radius);
-    let _ = window.paint_lens(bounds, [ax - x, ay - y, w, h], shot.image.clone(), params);
+    let params = |see_through| pack(kind, g.dark, g.refraction, g.tint, radius, see_through);
+    let _ = if g.wallpaper {
+        let (Some(shot), Some((x, y))) = (&g.shot, desktop::origin(window)) else { return };
+        let [ax, ay, w, h] = shot.area;
+        window.paint_lens(bounds, [ax - x, ay - y, w, h], shot.image.clone(), params(None))
+    } else {
+        let Some(blank) = g.blank.clone() else { return };
+        window.paint_lens(bounds, [0., 0., 1., 1.], blank, params(Some(g.frost)))
+    };
 }
 
 #[cfg(not(windows))]
@@ -338,9 +368,10 @@ pub fn bead(cx: &App) -> AnyElement {
 /// The list's last child: draws again when the pointer reached another row.
 pub fn bead_end() -> impl IntoElement {
     canvas(
-        |_, window, _| {
+        |_, window, cx| {
             if ROW.replace(SEEN.get()) != SEEN.get() {
-                window.refresh();
+                // only the menu's view: a window refresh would draw the whole page again
+                cx.notify(window.current_view());
             }
         },
         |_, _, _, _| {},
@@ -355,10 +386,12 @@ mod tests {
 
     #[test]
     fn lens_settings_stay_in_their_own_bits() {
-        let v = pack(Kind::Rim, false, 250, 7, 999.);
+        let v = pack(Kind::Rim, false, 250, 7, 999., None);
         assert_eq!((v & 255, v >> 8 & 255, v >> 16 & 7, v >> 19 & 1, v >> 20 & 3), (255, 255, 7, 1, 2));
+        let v = pack(Kind::Float, true, 0, 0, 0., Some(100));
+        assert_eq!((v >> 20 & 3, v >> 23 & 1, v >> 24 & 127, v >> 31), (3, 1, 100, 1));
         // a tint from a newer or edited settings file, and never 0
-        assert_eq!(pack(Kind::Back, true, 0, 99, 0.), 1 << 31);
+        assert_eq!(pack(Kind::Back, true, 0, 99, 0., None), 1 << 31);
         assert!(STYLES.iter().all(|s| s.1 <= 100 && s.2 <= 100 && (s.3 as usize) < TINTS.len()));
     }
 }

@@ -833,15 +833,21 @@ impl SettingsPage {
             .child(row("Accent color", "Switches, highlights, progress and the seek bar", accent_swatches(s.accent, cx), cx))
             .child(row(
                 "Glass",
-                "Frosted blurs what is behind the window. Liquid 3D bends your wallpaper at the edges",
+                "Both blur what is behind the window. Liquid 3D adds lit, rounded edges, tints and a moving drop",
                 self.choice("glass", kinds, glass_now, |s, v| (s.glass, s.glass_liquid) = (v > 0, v == 2 || (v == 0 && s.glass_liquid)), cx),
                 cx,
             ))
             .when(glass_now == 2, |d| {
-                d.child(row("Glass style", "", styles, cx))
+                d.child(row(
+                    "Seen through the glass",
+                    "Your wallpaper is a still picture that the edges can bend",
+                    self.choice("glass-behind", &[(false, "What is behind"), (true, "Wallpaper")], s.glass_wallpaper, |s, v| s.glass_wallpaper = v, cx),
+                    cx,
+                ))
+                .child(row("Glass style", "", styles, cx))
                     .child(row("Glass tint", "", tint_swatches(s.glass_tint, cx), cx))
-                    .child(row("Clear to frosted", "", self.percent_slider("glass-frost", s.glass_frost, |s, v| s.glass_frost = v, cx), cx))
-                    .child(row("Refraction", "How strongly the edges bend", self.percent_slider("glass-bend", s.glass_refraction, |s, v| s.glass_refraction = v, cx), cx))
+                    .child(row("Clear to frosted", "At 0% what is behind the window is not blurred at all", self.percent_slider("glass-frost", s.glass_frost, |s, v| s.glass_frost = v, cx), cx))
+                    .child(row("Refraction", "How strongly the edges bend the light", self.percent_slider("glass-bend", s.glass_refraction, |s, v| s.glass_refraction = v, cx), cx))
             })
             .child(row(
                 "Animations",
