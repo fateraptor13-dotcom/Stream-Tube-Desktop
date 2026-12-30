@@ -159,7 +159,7 @@ fn jump_to(t: f64, window: &mut Window, cx: &mut App) {
 }
 
 /// The side panel's tab, kept from one video to the next.
-static SIDE_TAB: parking_lot::Mutex<&'static str> = parking_lot::Mutex::new("Videos");
+static SIDE_TAB: parking_lot::Mutex<&'static str> = parking_lot::Mutex::new("Comments");
 
 /// The side panel's tabs, without what the settings hide.
 fn side_tabs(s: &store::Settings) -> Vec<&'static str> {

@@ -1,5 +1,5 @@
-//! The app icon follows the accent colour: the logo inside the app, the window and
-//! taskbar icon, the desktop / Start menu shortcuts (Windows) and the menu icon (Linux).
+//! The app icon on the window, taskbar, desktop / Start menu shortcuts (Windows) and
+//! the menu (Linux). Each accent colour has its own file; they all hold the same logo.
 //!
 //! The icons are made by `tools/accent_icons.py` (assets/accent/) and, on Windows,
 //! embedded as icon resources 101.. (see assets/streamtube.rc).
@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 /// Accent colours with a ready-made icon, in resource order (101, 102, ...).
 pub const ACCENTS: [u32; 7] = [0xFF0033, 0xF0307E, 0xAB47BC, 0x3EA6FF, 0x00BFA5, 0x2BA640, 0xFFA000];
-/// The brand colour: its icon is the original logo.
+/// The brand colour, used when no accent is close.
 pub const BRAND: u32 = 0xF0307E;
 
 /// The closest accent that has an icon.
@@ -70,19 +70,12 @@ fn shift(c: u32, dh: f64, sk: f64, lk: f64) -> u32 {
     from_hls((h + dh / 360.).rem_euclid(1.), (l * lk).clamp(0., 1.), (s * sk).clamp(0., 1.))
 }
 
-/// The logo's three gradient stops for an accent (same math as the icon generator).
+/// Three gradient stops for an accent, used by the update dialog.
 pub fn accent_stops(accent: u32) -> [u32; 3] {
     if accent == BRAND {
         return [0xFF5A5F, 0xF0307E, 0x7A3CF5];
     }
     [shift(accent, -12., 1.0, 1.18), accent, shift(accent, 32., 0.95, 0.72)]
-}
-
-/// The logo SVG recoloured for `accent` (served as `brand/logo-<rrggbb>.svg`).
-pub fn logo_svg(accent: u32) -> String {
-    let base = include_str!("../../assets/logo.svg");
-    let [a, b, c] = accent_stops(accent);
-    base.replace("#FF5A5F", &format!("#{a:06X}")).replace("#F0307E", &format!("#{b:06X}")).replace("#7A3CF5", &format!("#{c:06X}"))
 }
 
 /// Applies the icon for the current accent everywhere outside the app's own UI.

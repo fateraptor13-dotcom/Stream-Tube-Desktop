@@ -370,7 +370,7 @@ impl Default for Settings {
             only_youtube_playlists_in_save: false,
             delete_installer_after_update: true,
             download_dir: dirs::download_dir()
-                .map(|d| d.join("Stream Tube").to_string_lossy().into_owned())
+                .map(|d| d.join("Method Tube").to_string_lossy().into_owned())
                 .unwrap_or_default(),
             download_dir_chosen: false,
             download_format: "1080".into(),

@@ -12,13 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// fork instead of being replaced by this project's releases.
 const REPO: &str = match option_env!("GITHUB_REPOSITORY") {
     Some(repo) => repo,
-    None => "Avaneesh-Inamdar/Stream-Tube-Desktop",
+    None => "fateraptor13-dotcom/Stream-Tube-Desktop",
 };
 /// Where release files may come from. The project is moving to the StreamTubeProject
 /// organization; once it has, GitHub serves the files from there, so versions from
 /// before the move have to accept both places to keep updating.
 const RELEASE_REPOS: [&str; 2] = [REPO, "StreamTubeProject/Stream-Tube-Desktop"];
-pub const RELEASES_PAGE: &str = "https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/fateraptor13-dotcom/Stream-Tube-Desktop/releases";
 
 #[derive(Clone, Debug)]
 pub struct Release {
@@ -188,7 +188,7 @@ pub fn check_now(manual: bool, cx: &mut App) {
             Ok(None) => {
                 set_status(Status::UpToDate, cx);
                 if manual {
-                    toast(cx, tf!("Stream Tube {0} is the latest version", current_version()));
+                    toast(cx, tf!("Method Tube {0} is the latest version", current_version()));
                 }
             }
             Err(e) => {
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn portable_update_targets_the_running_copy() {
-        let dir = crate::store::data_dir().join("Папка Stream Tube");
+        let dir = crate::store::data_dir().join("Папка Method Tube");
         std::fs::create_dir_all(&dir).unwrap();
         let executable = dir.join("streamtube.exe");
         let setup = std::path::Path::new("update-setup.exe");

@@ -1,11 +1,11 @@
-; Stream Tube installer (Inno Setup 6)
+; Method Tube installer (Inno Setup 6)
 ; Build:  ISCC.exe /DAppVersion=1.2.5 installer\streamtube.iss
 ; Needs a release build in target\release and libmpv-2.dll in third_party\mpv.
 
 #ifndef AppVersion
   #define AppVersion "1.2.5"
 #endif
-#define AppName "Stream Tube"
+#define AppName "Method Tube"
 #define AppExe "streamtube.exe"
 #define Root ".."
 
@@ -14,18 +14,20 @@ AppId={{6F1D7C1E-5B7A-4C1D-9A55-2E7A0C3B9F41}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher=Avaneesh Inamdar
-AppPublisherURL=https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop
-AppSupportURL=https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/issues
-AppUpdatesURL=https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases
+AppPublisher=fateraptor13-dotcom
+AppPublisherURL=https://github.com/fateraptor13-dotcom/Stream-Tube-Desktop
+AppSupportURL=https://github.com/fateraptor13-dotcom/Stream-Tube-Desktop/issues
+AppUpdatesURL=https://github.com/fateraptor13-dotcom/Stream-Tube-Desktop/releases
 ; per-user install: no admin prompt, and the in-app updater can replace files
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
+; it was called Stream Tube before; an update moves to the new name
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 OutputDir={#Root}\dist
-OutputBaseFilename=StreamTube-{#AppVersion}-setup
+OutputBaseFilename=MethodTube-{#AppVersion}-setup
 SetupIconFile={#Root}\assets\streamtube.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
@@ -63,9 +65,16 @@ Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; Check: NeedsShortcut('{
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"; Check: not IsPortableUpdate
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; Check: NeedsShortcut('{userdesktop}\{#AppName}.lnk')
 
+[InstallDelete]
+; shortcuts under the old name
+Type: files; Name: "{userprograms}\Stream Tube\Stream Tube.lnk"; Check: not IsPortableUpdate
+Type: files; Name: "{userprograms}\Stream Tube\Uninstall Stream Tube.lnk"; Check: not IsPortableUpdate
+Type: dirifempty; Name: "{userprograms}\Stream Tube"; Check: not IsPortableUpdate
+Type: files; Name: "{userdesktop}\Stream Tube.lnk"; Check: not IsPortableUpdate
+
 [Registry]
 ; streamtube:// links (used by the browser userscript) open the app
-Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:Stream Tube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
+Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:Method Tube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Check: not IsPortableUpdate
@@ -113,5 +122,5 @@ begin
      not FileExists(AppDir + '{#AppExe}') or
      not FileExists(AppDir + 'libmpv-2.dll') or
      (not FileExists(AppDir + 'streamtube.portable') and not FileExists(AppDir + 'README.md')) then
-    Result := 'Select the folder containing your extracted Stream Tube portable copy.';
+    Result := 'Select the folder containing your extracted Method Tube portable copy.';
 end;
