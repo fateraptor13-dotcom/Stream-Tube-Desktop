@@ -3841,11 +3841,6 @@ impl AppView {
                     )
                     .when(roomy, |d| d.child(icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx)))))
                     // like a browser's home button, after reload: back to the home page
-                    .child(
-                        icon_button("home", "house", cx)
-                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Home")).build(window, cx))
-                            .on_click(|_, window, cx| navigate(Route::Home, window, cx)),
-                    )
                     .when(roomy, |d| {
                         d.child(
                                 icon_button("new-tab", "plus", cx)
@@ -3860,6 +3855,7 @@ impl AppView {
                             .gap_1()
                             .ml_2()
                             .cursor_pointer()
+                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Home")).build(window, cx))
                             .on_click(Self::open_route_click(Route::Home, cx))
                             .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
                             .child(crate::ui::logo(px(28.)))
@@ -4196,7 +4192,6 @@ impl AppView {
                 .w(px(COLLAPSED_SIDEBAR_WIDTH))
                 .px_1()
                 .pt_1()
-                .child(rail("r-home", "house", "Home", Route::Home, route == Route::Home, cx))
                 .when(!s.hide_shorts, |d| d.child(rail("r-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
                 .child(rail("r-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
                 .child(rail("r-you", "circle-user", "You", Route::Library, route == Route::Library, cx))
@@ -4254,7 +4249,6 @@ impl AppView {
             .pt_1()
             .pb_4()
             .overflow_y_scroll()
-            .child(entry("s-home", "house", "Home", Route::Home, route == Route::Home, cx))
             .when(!s.hide_shorts, |d| d.child(entry("s-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
             .child(entry("s-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
             .child(sep())
@@ -5019,8 +5013,8 @@ impl AppView {
                             // open: fade in while rising a little
                             .with_animation(
                                 "dialog-in",
-                                Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()),
-                                |d, t| d.opacity(t).mt(px((1. - t) * 18.)),
+                                Animation::new(std::time::Duration::from_millis(220)).with_easing(crate::ui::arrive()),
+                                |d, t| d.opacity(t.min(1.)).mt(px((1. - t) * 18.)),
                             ),
                     ),
             )
@@ -5084,8 +5078,8 @@ impl AppView {
                     }))
                 .with_animation(
                     anim_id,
-                    Animation::new(std::time::Duration::from_millis(240)).with_easing(ease_out_quint()),
-                    |d, t| d.opacity(t).ml(px((1. - t) * -24.)),
+                    Animation::new(std::time::Duration::from_millis(240)).with_easing(crate::ui::arrive()),
+                    |d, t| d.opacity(t.min(1.)).ml(px((1. - t) * -24.)),
                 )
             }))
     }
@@ -5185,6 +5179,8 @@ impl Render for AppView {
             crate::player::shorts_preload::clear();
         }
         let page_id = self.page.entity_id();
+        // not where the video plays: it would shake along
+        let rise = crate::ui::motion() && !is_watch && !is_shorts;
         let clip = cx.global::<crate::ui::slot::PageClip>().0.clone();
         let page_area = div()
             .relative()
@@ -5216,8 +5212,8 @@ impl Render for AppView {
                     .child(self.page.clone().cached(StyleRefinement::default().size_full()))
                     .with_animation(
                         SharedString::from(format!("page-in-{}", self.page.entity_id())),
-                        Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
-                        |d, t| d.opacity(0.35 + 0.65 * t),
+                        Animation::new(std::time::Duration::from_millis(if rise { 260 } else { 160 })).with_easing(ease_out_quint()),
+                        move |d, t| d.opacity(0.35 + 0.65 * t).when(rise, |d| d.relative().top(px((1. - t) * 10.))),
                     ),
             )
             // youtube.com's thin bar across the top while a page opens: it runs to the
@@ -5659,7 +5655,7 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
     Some(
         deferred(
             anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
-                div()
+                crate::ui::drop_in(div()
                     .id("ctx-menu")
                     .occlude()
                     .min_w(px(240.))
@@ -5675,7 +5671,7 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
                         cx.set_global(OpenMenu(None));
                         cx.refresh_windows();
                     })
-                    .child(body),
+                    .child(body)),
             ),
         )
         .with_priority(3)
@@ -5810,7 +5806,7 @@ fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, more: bool, max_h: Pixe
     };
     deferred(
         anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
-            div()
+            crate::ui::drop_in(div()
                 .id("ctx-menu")
                 .occlude()
                 .w(px(360.))
@@ -5827,7 +5823,7 @@ fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, more: bool, max_h: Pixe
                     cx.set_global(OpenMenu(None));
                     cx.refresh_windows();
                 })
-                .child(body),
+                .child(body)),
         ),
     )
     .with_priority(3)

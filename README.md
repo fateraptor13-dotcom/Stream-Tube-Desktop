@@ -16,6 +16,7 @@ please don't report its problems to them. It isn't affiliated with Google or You
 
 - Description, comments and videos as tabs beside the player that scroll on their own, so the video stays in view. It opens on the comments (*Settings → Player → Tabs beside the player*, needs a wide window)
 - An optional rainbow seek bar (*Settings → Player → Rainbow seek bar*)
+- A see-through glass look and springy motion (*Settings → General*)
 - A light / dark switch in the player's right-click menu, under *More options*
 - The speed button is on by default
 
@@ -38,6 +39,8 @@ run `cargo build --release`. The [Windows workflow](.github/workflows/windows.ym
 [SponsorBlock](https://sponsor.ajay.app), [DeArrow](https://dearrow.ajay.app),
 [Return YouTube Dislike](https://returnyoutubedislike.com),
 [YouTube Improvements](https://greasyfork.org/scripts/605037) by NovaByte (MIT; the side tabs and rainbow seek bar follow it),
+[Lucent Obsidian](https://github.com/Ayoub-Yone/Lucent-Obsidian) (MIT; the glass look follows it),
+[BamboUI](https://github.com/Scrakk-Team/bamboui) (Apache-2.0; the motion follows its animations),
 [GPUI](https://www.gpui.rs), [FFmpeg](https://ffmpeg.org) and the annotation archive saved by
 [Archive Team](https://wiki.archiveteam.org/index.php/YouTube/Annotations).
 

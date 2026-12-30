@@ -174,14 +174,7 @@ foreach ($d in $dirs) {{
                 fn SHChangeNotify(event: i32, flags: u32, a: *const std::ffi::c_void, b: *const std::ffi::c_void);
             }
             const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
-            const SHCNE_UPDATEITEM: i32 = 0x0000_2000;
-            const SHCNF_PATHW: u32 = 0x0005;
-            // the exe by name too: Explorer keeps the icon of an older exe at the same path
-            let path: Vec<u16> = exe.encode_utf16().chain([0]).collect();
-            unsafe {
-                SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, path.as_ptr().cast(), std::ptr::null());
-                SHChangeNotify(SHCNE_ASSOCCHANGED, 0, std::ptr::null(), std::ptr::null());
-            }
+            unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, 0, std::ptr::null(), std::ptr::null()) };
         }
     });
 }

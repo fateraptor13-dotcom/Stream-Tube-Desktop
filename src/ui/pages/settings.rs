@@ -360,7 +360,15 @@ fn switch(id: &'static str, on: bool, set: fn(&mut Settings, bool), cx: &App) ->
         .rounded_full()
         .cursor_pointer()
         .bg(if on { p.accent } else { p.hover })
-        .child(div().absolute().top(rems(0.1875)).left(if on { rems(1.3125) } else { rems(0.1875) }).size(rems(1.)).rounded_full().bg(white()))
+        .child({
+            let thumb = div().absolute().top(rems(0.1875)).size(rems(1.)).rounded_full().bg(white());
+            let left = if on { 1.3125 } else { 0.1875 };
+            if crate::ui::motion() {
+                thumb.with_spring("thumb", SpringAnimation::new(crate::ui::spring()).to(left), |d, x| d.left(rems(x))).into_any_element()
+            } else {
+                thumb.left(rems(left)).into_any_element()
+            }
+        })
         .on_click(move |_, window, cx| {
             store::update_settings(|s| set(s, !on));
             after_change(id, window, cx);
@@ -603,8 +611,8 @@ impl SettingsPage {
             }
             let list = list.with_animation(
                 SharedString::from(format!("{id}-in")),
-                Animation::new(std::time::Duration::from_millis(140)).with_easing(ease_out_quint()),
-                |d, t| d.opacity(t).mt(px((1. - t) * -6.)),
+                Animation::new(std::time::Duration::from_millis(140)).with_easing(crate::ui::arrive()),
+                |d, t| d.opacity(t.min(1.)).mt(px((1. - t) * -6.)),
             );
             // Anchored at the button: the list opens below it, or above it when
             // the window has no room below. The 40px top padding is the button's
@@ -797,6 +805,7 @@ impl SettingsPage {
             ))
             .child(row("Theme", "", self.choice("theme", &[("dark".to_string(), "Dark"), ("light".to_string(), "Light"), ("system".to_string(), "System")], s.theme.clone(), |s, v| s.theme = v, cx), cx))
             .child(row("Glass look", "See-through panels with your desktop blurred behind them", switch("glass", s.glass, |s, v| s.glass = v, cx), cx))
+            .child(row("BamboUI motion", "Springy buttons, cards, menus and pages", switch("bamboo", s.bamboo_motion, |s, v| s.bamboo_motion = v, cx), cx))
             .child(row("Accent color", "Switches, highlights, progress and the seek bar", accent_swatches(s.accent, cx), cx))
             .child(row("Start page", "", self.choice("start", &[("home".to_string(), "Home"), ("subscriptions".to_string(), "Subscriptions"), ("history".to_string(), "History")], s.start_page.clone(), |s, v| s.start_page = v, cx), cx))
             .child(row(

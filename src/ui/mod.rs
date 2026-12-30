@@ -57,7 +57,7 @@ impl Pal {
     pub fn sheet(&self) -> Background {
         let (top, bottom) = match (self.glass, self.dark) {
             (false, _) => return self.bg.into(),
-            (_, true) => (rgba(0x3a3a42a6), rgba(0x0c0c10d0)),
+            (_, true) => (rgba(0x2c2e3694), rgba(0x101218b8)),
             _ => (rgba(0xffffffd9), rgba(0xe4e8f0b8)),
         };
         linear_gradient(195., linear_color_stop(top, 0.), linear_color_stop(bottom, 1.))
@@ -75,7 +75,7 @@ impl Pal {
             glass,
             bg: if dark { hsla(0., 0., 0., 0.25) } else { hsla(0., 0., 1., 0.45) },
             surface: if dark { tint(0.06) } else { hsla(0., 0., 1., 0.5) },
-            surface2: if dark { rgba(0x202025f5).into() } else { rgba(0xfafafcf5).into() },
+            surface2: if dark { rgba(0x1a1b20f5).into() } else { rgba(0xfafafcf5).into() },
             hover: tint(0.12),
             border: tint(0.14),
             chip: tint(0.08),
@@ -167,6 +167,82 @@ pub fn apply_theme(window: Option<&mut Window>, cx: &mut App) {
             t.background = transparent_black();
         }
     });
+}
+
+// ───────────────────────── motion ─────────────────────────
+// The distances, scales and times follow BamboUI's animation clips (Apache-2.0,
+// github.com/Scrakk-Team/bamboui, `animations/`), drawn here by GPUI.
+
+/// The "BamboUI motion" setting.
+pub fn motion() -> bool {
+    crate::store::settings_snapshot().bamboo_motion
+}
+
+/// Runs a little past the end and settles back (BamboUI's `out_back`).
+pub fn out_back(t: f32) -> f32 {
+    const C: f32 = 1.70158;
+    let u = t - 1.;
+    1. + (C + 1.) * u * u * u + C * u * u
+}
+
+/// How panels arrive: with a small bounce when the motion setting is on.
+pub fn arrive() -> impl Fn(f32) -> f32 {
+    let on = motion();
+    move |t| if on { out_back(t) } else { ease_out_quint()(t) }
+}
+
+pub fn spring() -> SpringConfig {
+    SpringConfig::new(420., 26., 1.)
+}
+
+/// A menu dropping into place, when the motion setting is on.
+pub fn drop_in(el: impl IntoElement + Styled + 'static) -> AnyElement {
+    if !motion() {
+        return el.into_any_element();
+    }
+    el.with_animation(
+        "drop-in",
+        Animation::new(std::time::Duration::from_millis(220)).with_easing(out_back),
+        |d, t| d.opacity(t.min(1.)).relative().top(px((1. - t) * -8.)),
+    )
+    .into_any_element()
+}
+
+/// Content redrawn with a value that springs from 0 to 1 while the pointer is over it.
+/// Needs a parent with its own id.
+#[derive(IntoElement)]
+struct HoverSpring {
+    /// covers its parent, so all of it reacts to the pointer
+    fill: bool,
+    build: Box<dyn FnOnce(f32) -> AnyElement>,
+}
+
+impl RenderOnce for HoverSpring {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let over = window.use_keyed_state("spring-over", cx, |_, _| false);
+        let target = if *over.read(cx) { 1. } else { 0. };
+        let build = self.build;
+        div()
+            .id("spring-area")
+            .when(self.fill, |d| d.absolute().inset_0().flex().items_center().justify_center())
+            .on_hover(move |on, _, cx| {
+                let on = *on;
+                over.update(cx, |over, cx| {
+                    *over = on;
+                    cx.notify();
+                });
+            })
+            .child(div().with_spring("spring", SpringAnimation::new(spring()).to(target), move |d, t| d.child(build(t))))
+    }
+}
+
+/// A card that rises under the pointer, when the motion setting is on.
+pub fn lift(id: impl Into<ElementId>, width: Pixels, card: impl IntoElement + 'static) -> AnyElement {
+    if !motion() {
+        return card.into_any_element();
+    }
+    let build = Box::new(|t: f32| div().relative().top(px(-4. * t)).child(card).into_any_element());
+    div().id(id.into()).w(width).child(HoverSpring { fill: false, build }).into_any_element()
 }
 
 // ───────────────────────── icons ─────────────────────────
@@ -316,7 +392,15 @@ pub fn icon_button(id: impl Into<ElementId>, name: &str, cx: &App) -> Stateful<D
         .text_color(p.text)
         .hover(move |s| s.bg(p.hover))
         .active(move |s| s.bg(p.pressed()))
-        .child(icon(name).text_color(p.text))
+        .child({
+            let glyph = icon(name).text_color(p.text);
+            if motion() {
+                let grow = |t: f32| glyph.with_transformation(Transformation::scale(size(1. + 0.16 * t, 1. + 0.16 * t))).into_any_element();
+                HoverSpring { fill: true, build: Box::new(grow) }.into_any_element()
+            } else {
+                glyph.into_any_element()
+            }
+        })
 }
 
 /// Pill button with optional icon.
@@ -567,8 +651,15 @@ pub fn wordmark(cx: &App) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::rem_size_for_scale;
+    use super::{out_back, rem_size_for_scale};
     use gpui_kit::px;
+
+    #[test]
+    fn out_back_overshoots_and_lands_exactly() {
+        assert!(out_back(0.).abs() < 1e-5);
+        assert_eq!(out_back(1.), 1.);
+        assert!(out_back(0.7) > 1. && out_back(0.7) < 1.12);
+    }
 
     #[test]
     fn rem_size_clamps_and_scales_base_16() {

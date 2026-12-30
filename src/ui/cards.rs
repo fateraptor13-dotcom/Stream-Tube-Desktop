@@ -576,7 +576,7 @@ pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App
     let channel_route = v.channel_id.clone().map(Route::Channel);
     let meta = meta_line_with(v, &s);
     let show_avatar = show_channel && !s.hide_channel_avatars;
-    div()
+    let card = div()
         .id(SharedString::from(format!("vc-{}", v.id)))
         .on_hover(prefetch_hover(&v.id))
         .relative()
@@ -654,8 +654,8 @@ pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App
                         .children(members_only_label(v, p)),
                 )
                 .child(more_button(SharedString::from(format!("vm-{}", v.id)), v, cx)),
-        )
-        .into_any_element()
+        );
+    crate::ui::lift(SharedString::from(format!("vl-{}", v.id)), width, card)
 }
 
 pub fn shorts_card(v: &VideoItem, width: Pixels, cx: &mut App) -> AnyElement {

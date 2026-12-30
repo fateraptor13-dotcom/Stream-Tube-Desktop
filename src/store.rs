@@ -46,6 +46,8 @@ pub struct Settings {
     pub theme: String,
     /// see-through window with the blurred desktop behind it
     pub glass: bool,
+    /// springy buttons, cards, menus and pages
+    pub bamboo_motion: bool,
     pub app_language: AppLanguage,
     pub accent: u32,
     pub start_page: String,
@@ -284,6 +286,7 @@ impl Default for Settings {
         Self {
             theme: "dark".into(),
             glass: false,
+            bamboo_motion: false,
             app_language: AppLanguage::default(),
             accent: 0xff0033,
             start_page: "home".into(),
