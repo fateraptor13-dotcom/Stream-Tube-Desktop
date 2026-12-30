@@ -65,6 +65,9 @@ pub struct WatchPage {
     comments_open: bool,
     /// the last layout was one column
     narrow: bool,
+    /// the last layout had the tabbed side panel
+    tabbed: bool,
+    tab_scroll: ScrollHandle,
     /// While the timed view is open: refreshes it as playback moves and loads more
     /// comments to find timestamped ones. Dropped (stopped) when the view closes.
     timed_ticker: Option<Task<()>>,
@@ -155,7 +158,31 @@ fn jump_to(t: f64, window: &mut Window, cx: &mut App) {
     scroll_page_key("home", false, window);
 }
 
+/// The side panel's tab, kept from one video to the next.
+static SIDE_TAB: parking_lot::Mutex<&'static str> = parking_lot::Mutex::new("Videos");
+
+/// The side panel's tabs, without what the settings hide.
+fn side_tabs(s: &store::Settings) -> Vec<&'static str> {
+    if !s.watch_tabs {
+        return Vec::new();
+    }
+    [("Description", s.hide_description), ("Comments", s.hide_comments), ("Videos", s.hide_related)]
+        .into_iter()
+        .filter_map(|(tab, hidden)| (!hidden).then_some(tab))
+        .collect()
+}
+
+/// The tab to show: the one last picked, or the first when that one is hidden.
+fn open_tab(tabs: &[&'static str], picked: &str) -> Option<&'static str> {
+    tabs.iter().find(|t| **t == picked).or(tabs.first()).copied()
+}
+
 impl WatchPage {
+    /// What the comments and Up next scroll in: the side panel, or the page.
+    fn list_scroll(&self) -> &ScrollHandle {
+        if self.tabbed { &self.tab_scroll } else { &self.scroll }
+    }
+
     pub(crate) fn scroll_to(&self, y: Pixels) {
         self.scroll.set_offset(point(px(0.), y));
     }
@@ -167,11 +194,26 @@ impl WatchPage {
         (self.narrow, self.comments_open, comments, self.info.ready().map(|w| w.related.len()).unwrap_or(0))
     }
 
-    /// Live tests: scrolls the page to its bottom.
+    /// Live tests: scrolls the page (or the side panel's tab) to its bottom.
     #[cfg(test)]
     pub(crate) fn scroll_to_bottom(&self) {
-        let max = self.scroll.max_offset();
-        self.scroll.set_offset(point(px(0.), -max.y));
+        let scroll = self.list_scroll();
+        scroll.set_offset(point(px(0.), -scroll.max_offset().y));
+    }
+
+    /// Live tests: opens a side panel tab; false when the layout has none.
+    #[cfg(test)]
+    pub(crate) fn show_side_tab(&mut self, tab: &'static str, cx: &mut Context<Self>) -> bool {
+        self.select_side_tab(tab, cx);
+        self.tabbed
+    }
+
+    fn select_side_tab(&mut self, tab: &'static str, cx: &mut Context<Self>) {
+        *SIDE_TAB.lock() = tab;
+        self.tab_scroll.set_offset(point(px(0.), px(0.)));
+        self.last_auto_load_offset = None;
+        self.comment_layout.borrow_mut().list_top = None;
+        cx.notify();
     }
 
     /// Live tests: the chat list's viewport and how far it can scroll, once it has messages.
@@ -257,6 +299,8 @@ impl WatchPage {
             comment_timed: false,
             comments_open: false,
             narrow: false,
+            tabbed: false,
+            tab_scroll: ScrollHandle::new(),
             timed_ticker: None,
             timed_shown: 0,
             replies: HashMap::new(),
@@ -1023,7 +1067,7 @@ impl WatchPage {
                             ),
                     ),
             )
-            .when(!s.hide_description, |d| d.child(self.render_description(w, cx)))
+            .when(!s.hide_description && !self.tabbed, |d| d.child(self.render_description(w, cx)))
             .into_any_element()
     }
 
@@ -1488,6 +1532,7 @@ impl WatchPage {
                 .flex()
                 .items_center()
                 .gap_6()
+                .when(self.tabbed, |d| d.flex_wrap().gap_y_2())
                 .child(div().text_xl().font_weight(FontWeight::BOLD).text_color(p.text).child({
                     let n = data.count_text.clone().or(w.comment_count_text.clone()).unwrap_or_default();
                     if n.to_lowercase().contains("comment") { n } else { tf!("{0} Comments", n).trim().to_string() }
@@ -1600,7 +1645,7 @@ impl WatchPage {
             }
         } else {
             let count = data.comments.len();
-            let vp = self.scroll.bounds();
+            let vp = self.list_scroll().bounds();
             let vp_top: f32 = vp.origin.y.into();
             let vp_bottom = vp_top + f32::from(vp.size.height);
             let (start, end, top_h, bottom_h) = {
@@ -2129,6 +2174,22 @@ impl WatchPage {
             .into_any_element()
     }
 
+    /// Description, comments and Up next as tabs that scroll on their own, so the
+    /// video stays in view.
+    fn render_side_tabs(&mut self, tabs: &[&'static str], open: &'static str, height: Pixels, w: &WatchInfo, cx: &mut Context<Self>) -> AnyElement {
+        let body = match open {
+            "Description" => self.render_description(w, cx),
+            "Comments" => self.render_comments(w, cx),
+            _ => self.render_related(w, cx),
+        };
+        let mut bar = div().flex().gap_2().pb_3();
+        for &tab in tabs {
+            bar = bar.child(chip(SharedString::from(format!("side-tab-{tab}")), translate(tab), tab == open, cx).on_click(cx.listener(move |this, _, _, cx| this.select_side_tab(tab, cx))));
+        }
+        let list = div().id("side-tab-list").h(height).overflow_y_scroll().track_scroll(&self.tab_scroll).child(body);
+        div().flex().flex_col().child(bar).child(nested_scroll("side-tab-wrap", list)).into_any_element()
+    }
+
     fn render_related(&mut self, w: &WatchInfo, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let s = store::settings_snapshot();
@@ -2227,11 +2288,14 @@ impl Render for WatchPage {
         let settings = store::settings_snapshot();
         let theater = settings.theater_mode;
         // infinite scroll: comments, then related
-        let offset: f32 = self.scroll.offset().y.into();
+        let tabs = side_tabs(&settings);
+        let tab = open_tab(&tabs, *SIDE_TAB.lock());
+        let offset: f32 = self.list_scroll().offset().y.into();
         let scrolled_since_load = self.last_auto_load_offset.is_none_or(|y| (offset - y).abs() > 80.0);
-        if scrolled_since_load && near_bottom(&self.scroll, 600.0) {
+        if scrolled_since_load && near_bottom(self.list_scroll(), 600.0) {
             // folded comments don't load more: Up Next is what's at the bottom then
-            let comments_shown = !self.narrow || self.comments_open;
+            let shown = tab.filter(|_| self.tabbed);
+            let comments_shown = shown.map_or(!self.narrow || self.comments_open, |t| t == "Comments");
             let mut started = false;
             if let (Some(Load::Ready(c)), true) = (&self.comments, comments_shown) {
                 if let (Some(tok), false) = (c.continuation.clone(), self.comments_more_loading) {
@@ -2242,7 +2306,7 @@ impl Render for WatchPage {
                 }
             }
             let has_rel = self.info.ready().map(|w| w.related_continuation.is_some()).unwrap_or(false);
-            if has_rel && !self.related_more_loading && self.related_pages < MAX_RELATED_PAGES {
+            if has_rel && shown.is_none_or(|t| t == "Videos") && !self.related_more_loading && self.related_pages < MAX_RELATED_PAGES {
                 self.related_more_loading = true;
                 self.related_pages += 1;
                 started = true;
@@ -2317,6 +2381,8 @@ impl Render for WatchPage {
         let side_w = px(402.);
         let two_col = avail > px(1000.);
         self.narrow = !two_col;
+        let tab = tab.filter(|_| two_col);
+        self.tabbed = tab.is_some();
         // the main column grows with the window, as long as the player still fits
         // below the top bar with the start of the title showing (#230)
         let max_primary = ((vp.height - px(56. + 120.)) * (16. / 9.)).max(px(1280.));
@@ -2334,8 +2400,14 @@ impl Render for WatchPage {
         let primary_info: AnyElement = match (&self.info, &info) {
             (_, Some(w)) => {
                 let i = self.render_info(w, cx);
-                let c = if !two_col && !self.comments_open { self.render_comments_card(w, cx) } else { self.render_comments(w, cx) };
-                div().flex().flex_col().child(i).child(c).into_any_element()
+                let c = if self.tabbed {
+                    None
+                } else if !two_col && !self.comments_open {
+                    Some(self.render_comments_card(w, cx))
+                } else {
+                    Some(self.render_comments(w, cx))
+                };
+                div().flex().flex_col().child(i).children(c).into_any_element()
             }
             (Load::Error(e), _) => selectable_text("watch-err", tf!("Could not load video details: {0}", e)).py_4().text_color(p.text2).into_any_element(),
             _ => spinner(cx).into_any_element(),
@@ -2343,7 +2415,14 @@ impl Render for WatchPage {
         let chapters_panel = self.render_chapters_panel(cx);
         let queue_panel = self.render_queue_panel(window, cx);
         let chat_panel = self.render_chat((two_col && !theater).then_some(player_h), window, cx);
-        let related = info.as_ref().map(|w| self.render_related(w, cx));
+        let related = info.as_ref().map(|w| match tab {
+            Some(tab) => {
+                // down to the window's bottom edge: the top bar, tab bar, page padding and the tabs take the rest
+                let chrome = 56. + 96. + if ui.tab_bar_open { crate::ui::app::TAB_BAR_HEIGHT } else { 0. };
+                self.render_side_tabs(&tabs, tab, (vp.height - px(chrome)).max(px(320.)), w, cx)
+            }
+            None => self.render_related(w, cx),
+        });
         let secondary = div()
             .flex()
             .flex_col()
@@ -2585,6 +2664,16 @@ mod tests {
     fn c(author: &str, text: &str) -> Comment {
         Comment { author: author.into(), text: text.into(), ..Default::default() }
     }
+    #[test]
+    fn a_hidden_side_tab_falls_back_to_the_first_one() {
+        let mut s = crate::store::Settings { watch_tabs: true, ..Default::default() };
+        assert_eq!(super::open_tab(&super::side_tabs(&s), "Comments"), Some("Comments"));
+        s.hide_comments = true;
+        assert_eq!(super::open_tab(&super::side_tabs(&s), "Comments"), Some("Description"));
+        s.watch_tabs = false;
+        assert_eq!(super::open_tab(&super::side_tabs(&s), "Videos"), None);
+    }
+
     #[test]
     fn replies_nest_under_the_reply_they_answer() {
         let list = vec![

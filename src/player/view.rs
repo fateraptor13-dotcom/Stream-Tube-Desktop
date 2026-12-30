@@ -14,6 +14,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+/// The rainbow seek bar's stripes, top to bottom.
+const RAINBOW: [u32; 6] = [0xff0000, 0xff9900, 0xffff00, 0x33ff00, 0x0099ff, 0x6633ff];
+
 fn playback_error_message(error: &str) -> String {
     if let Some((_, signed_in_error)) = error.rsplit_once("\nyt-dlp (signed in): ") {
         return if crate::api::streams::verification_requested(signed_in_error) {
@@ -1646,6 +1649,12 @@ pub(crate) fn context_items(player: &Entity<Player>, pip: bool, cx: &App) -> Vec
             crate::ui::copy_text_to_clipboard(title.clone(), cx);
         }).more());
     }
+    let dark = pal(cx).dark;
+    items.push(MenuItem::new(if dark { "sun" } else { "moon" }, translate(if dark { "Light theme" } else { "Dark theme" }), move |window, cx| {
+        store::update_settings(|s| s.theme = if dark { "light" } else { "dark" }.into());
+        crate::ui::apply_theme(Some(window), cx);
+        crate::ui::app::refresh_all_pages(cx);
+    }).more());
     let music = crate::ui::music::on(cx);
     items.push(
         MenuItem::new("music", translate("Music mode"), move |window, cx| {
@@ -2108,7 +2117,9 @@ impl PlayerView {
         let hover_t = hover.map(|h| h as f64 * duration);
         let spans = chapter_spans(&chapters, duration, store::settings_snapshot().hide_chapters);
         let multi = spans.len() > 1;
-        let base_h = if active { 5. } else { 3. };
+        let rainbow = st.rainbow_seek_bar;
+        // tall enough for the stripes to be seen
+        let base_h = if rainbow { 12. } else if active { 5. } else { 3. };
         let sb_spans = visible_sb_spans(&segments, duration, sb_show, &sb_actions);
         let mut bar = div()
             .id("seekbar")
@@ -2121,7 +2132,7 @@ impl PlayerView {
             let w = b - a;
             let local = |f: f32| ((f - a) / w).clamp(0.0, 1.0);
             let hovered_here = hover.map(|h| h >= a && h < b).unwrap_or(false);
-            let h_px = if hovered_here && multi { 9. } else { base_h };
+            let h_px = if hovered_here && multi { base_h.max(9.) } else { base_h };
             let seg = div()
                 .relative()
                 .size_full()
@@ -2134,7 +2145,16 @@ impl PlayerView {
                     (right > left).then(|| div().absolute().top_0().left(relative(left)).h_full().w(relative(right - left)).bg(hsla(0., 0., 1., 0.4)))
                 }))
                 .when_some(hover, |d, hv| d.child(div().absolute().top_0().left_0().h_full().w(relative(local(hv))).bg(hsla(0., 0., 1., 0.5))))
-                .child(div().absolute().top_0().left_0().h_full().w(relative(local(frac))).bg(accent))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .h_full()
+                        .w(relative(local(frac)))
+                        .when(!rainbow, |d| d.bg(accent))
+                        .when(rainbow, |d| d.flex().flex_col().children(RAINBOW.map(|c| div().w_full().flex_1().bg(rgb(c))))),
+                )
                 // SponsorBlock segments sit above played progress with 0.7 opacity
                 // (matching the SponsorBlock extension) so passed segments stay visible
                 // while the played bar shows through underneath

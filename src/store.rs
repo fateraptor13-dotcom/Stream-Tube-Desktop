@@ -218,6 +218,10 @@ pub struct Settings {
     pub picture_adjust: [i32; 4],
     /// the speed button on the player bar
     pub speed_button: bool,
+    /// striped rainbow for the played part of the seek bar instead of the accent colour
+    pub rainbow_seek_bar: bool,
+    /// wide windows: description, comments and Up next as tabs beside the player
+    pub watch_tabs: bool,
     /// the Picture button on the player bar
     pub picture_button: bool,
     /// turn loud videos down to YouTube's static loudness reference
@@ -357,7 +361,9 @@ impl Default for Settings {
             read_ahead: false,
             picture_preset: "normal".into(),
             picture_adjust: [0; 4],
-            speed_button: false,
+            speed_button: true,
+            rainbow_seek_bar: true,
+            watch_tabs: true,
             picture_button: false,
             normalize_volume: false,
             always_show_tab_bar: false,

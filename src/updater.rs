@@ -8,7 +8,12 @@ use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const REPO: &str = "Avaneesh-Inamdar/Stream-Tube-Desktop";
+/// The repository GitHub Actions built this in, so a fork's builds update from the
+/// fork instead of being replaced by this project's releases.
+const REPO: &str = match option_env!("GITHUB_REPOSITORY") {
+    Some(repo) => repo,
+    None => "Avaneesh-Inamdar/Stream-Tube-Desktop",
+};
 /// Where release files may come from. The project is moving to the StreamTubeProject
 /// organization; once it has, GitHub serves the files from there, so versions from
 /// before the move have to accept both places to keep updating.

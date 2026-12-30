@@ -1348,6 +1348,39 @@ mod watch_page_live {
         });
     }
 
+    /// In a wide window the side panel's open tab scrolls and loads more by itself.
+    #[::core::prelude::v1::test]
+    #[ignore = "starts a native window and opens a public YouTube video"]
+    fn side_tabs_load_more_of_the_open_tab_only() {
+        run_app(size(px(1500.), px(900.)), |s| { s.theater_mode = false; s.watch_tabs = true }, async move |window, app, cx| {
+            window.update(cx, |_, w, _| w.resize(size(px(1500.), px(900.))))?;
+            window.update(cx, |_, w, cx| app.update(cx, |app, cx| app.go(Route::Watch { id: "dQw4w9WgXcQ".into(), playlist: None, start: None }, w, cx)))?;
+            let mut page = None;
+            for _ in 0..150 {
+                cx.background_executor().timer(Duration::from_millis(150)).await;
+                let Some(pg) = cx.update(|cx| app.read(cx).page.clone().downcast::<crate::ui::pages::watch::WatchPage>().ok()) else { continue };
+                let st = cx.update(|cx| pg.read(cx).narrow_state());
+                if st.2 > 0 && st.3 > 0 { page = Some(pg); break; }
+            }
+            let pg = page.ok_or_else(|| anyhow::anyhow!("comments and Up next did not load"))?;
+            for tab in ["Description", "Comments", "Videos"] {
+                anyhow::ensure!(cx.update(|cx| pg.update(cx, |p, cx| p.show_side_tab(tab, cx))), "no side panel");
+                cx.background_executor().timer(Duration::from_millis(2500)).await;
+                let (_, _, comments, related) = cx.update(|cx| pg.read(cx).narrow_state());
+                for _ in 0..3 {
+                    cx.update(|cx| pg.read(cx).scroll_to_bottom());
+                    window.update(cx, |_, w, _| w.refresh())?;
+                    cx.background_executor().timer(Duration::from_millis(1200)).await;
+                }
+                let (_, _, comments_after, related_after) = cx.update(|cx| pg.read(cx).narrow_state());
+                eprintln!("{tab}: comments {comments} -> {comments_after}, Up next {related} -> {related_after}");
+                anyhow::ensure!((comments_after > comments) == (tab == "Comments"), "{tab}: comments {comments} -> {comments_after}");
+                anyhow::ensure!((related_after > related) == (tab == "Videos"), "{tab}: Up next {related} -> {related_after}");
+            }
+            Ok(())
+        });
+    }
+
     /// #529: in the normal (not theater) layout the live chat is as tall as the
     /// player, so its list scrolls and its input stays on screen.
     #[::core::prelude::v1::test]
