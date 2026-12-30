@@ -1054,11 +1054,12 @@ pub fn subscribe_button(id: SharedString, c: &ChannelItem, subscribed: bool, cx:
         .cursor_pointer()
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
+        .relative()
+        .child(hover_light(px(999.).into(), (!subscribed).then_some(p.chip_active_bg), cx))
         .when(subscribed, move |d| {
             d.bg(p.chip)
                 .text_color(p.text)
                 .pr_3()
-                .hover(move |s| s.bg(p.hover))
                 .active(move |s| s.bg(p.pressed()))
                 .child(bell)
                 .child(t("Subscribed"))
@@ -1067,7 +1068,6 @@ pub fn subscribe_button(id: SharedString, c: &ChannelItem, subscribed: bool, cx:
         .when(!subscribed, |d| {
             d.bg(p.chip_active_bg)
                 .text_color(p.chip_active_fg)
-                .hover(|s| s.opacity(0.85))
                 .active(|s| s.opacity(0.7))
                 .child(t("Subscribe"))
         })

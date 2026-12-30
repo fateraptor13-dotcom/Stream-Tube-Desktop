@@ -989,18 +989,29 @@ impl WatchPage {
                                             .child(
                                                 div()
                                                     .id("w-like")
-                                                    .flex()
-                                                    .items_center()
-                                                    .h_full()
-                                                    .gap_2()
-                                                    .pl_4()
-                                                    .pr_3()
-                                                    .rounded_l_full()
+                                                    .rounded_full()
                                                     .cursor_pointer()
-                                                    .hover(move |st| st.bg(p.hover))
                                                     .active(move |st| st.bg(p.pressed()))
-                                                    .child(rating_icon(1, rating, self.rating_pop, p.text, px(20.)))
-                                                    .child(likes)
+                                                    .child(HoverSpring {
+                                                        fill: false,
+                                                        build: {
+                                                            let pop = self.rating_pop;
+                                                            Box::new(move |t| {
+                                                                div()
+                                                                    .relative()
+                                                                    .flex()
+                                                                    .items_center()
+                                                                    .h_9()
+                                                                    .gap_2()
+                                                                    .pl_4()
+                                                                    .pr_3()
+                                                                    .child(swell(t, px(999.), p.dark))
+                                                                    .child(rating_icon(1, rating, pop, p.text, px(20.), 1. + 0.1 * t))
+                                                                    .child(likes)
+                                                                    .into_any_element()
+                                                            })
+                                                        },
+                                                    })
                                                     .on_click({
                                                         let id = w.id.clone();
                                                         cx.listener(move |this, _, _, cx| {
@@ -1015,18 +1026,29 @@ impl WatchPage {
                                             .child(
                                                 div()
                                                     .id("w-dislike")
-                                                    .flex()
-                                                    .items_center()
-                                                    .h_full()
-                                                    .gap_2()
-                                                    .pl_3()
-                                                    .pr_4()
-                                                    .rounded_r_full()
+                                                    .rounded_full()
                                                     .cursor_pointer()
-                                                    .hover(move |st| st.bg(p.hover))
                                                     .active(move |st| st.bg(p.pressed()))
-                                                    .child(rating_icon(-1, rating, self.rating_pop, p.text, px(20.)))
-                                                    .when_some(dislikes, |d, t| d.child(t))
+                                                    .child(HoverSpring {
+                                                        fill: false,
+                                                        build: {
+                                                            let pop = self.rating_pop;
+                                                            Box::new(move |t| {
+                                                                div()
+                                                                    .relative()
+                                                                    .flex()
+                                                                    .items_center()
+                                                                    .h_9()
+                                                                    .gap_2()
+                                                                    .pl_3()
+                                                                    .pr_4()
+                                                                    .child(swell(t, px(999.), p.dark))
+                                                                    .child(rating_icon(-1, rating, pop, p.text, px(20.), 1. + 0.1 * t))
+                                                                    .when_some(dislikes, |d, t| d.child(t))
+                                                                    .into_any_element()
+                                                            })
+                                                        },
+                                                    })
                                                     .on_click({
                                                         let id = w.id.clone();
                                                         cx.listener(move |this, _, _, cx| {
@@ -1364,10 +1386,11 @@ impl WatchPage {
                                     && !(if c.actions.liked { &c.actions.unlike } else { &c.actions.like }).is_empty();
                                 let comment = c.clone();
                                 div().id(SharedString::from(format!("comment-like-{}", c.id)))
-                                    .flex().items_center().gap_1().p_1().rounded_md()
+                                    .relative().flex().items_center().gap_1().p_1().rounded_md()
+                                    .when(can_react, |d| d.child(hover_swell(rems(0.375).into(), p.dark)))
                                     .child(icon("thumbs-up").size_4().text_color(if c.actions.liked { p.link } else { p.text2 }))
                                     .child(c.likes.clone())
-                                    .when(can_react, |button| button.cursor_pointer().hover(move |s| s.bg(p.hover))
+                                    .when(can_react, |button| button.cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_comment_like(comment.clone(), cx))))
                             })
                             .child(icon("thumbs-down").size_4().text_color(p.text2))
@@ -2489,8 +2512,8 @@ impl Render for WatchPage {
 
 /// The like (`value` 1) or dislike (-1) thumb, solid when it's the rating, as on
 /// youtube.com. The one just clicked tilts and pops once (`pop`: the rating
-/// clicked and a click count that restarts the animation).
-pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla, icon_size: Pixels) -> AnyElement {
+/// clicked and a click count that restarts the animation). `grow` is its size under the pointer.
+pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla, icon_size: Pixels, grow: f32) -> AnyElement {
     let on = rating == value;
     let name = match (value, on) {
         (1, true) => "thumbs-up-fill",
@@ -2500,7 +2523,7 @@ pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla, ic
     };
     let thumb = icon(name).size(icon_size).text_color(color);
     if !on || pop.0 != value || pop.1 == 0 {
-        return thumb.into_any_element();
+        return crate::ui::scaled(thumb, grow).into_any_element();
     }
     // up for a like, down for a dislike: a tilt toward the thumb and back, with a
     // quick swell
@@ -2511,7 +2534,7 @@ pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla, ic
             Animation::new(std::time::Duration::from_millis(420)).with_easing(ease_in_out),
             move |thumb, t| {
                 let swell = (std::f32::consts::PI * t).sin();
-                let scale = 1.0 + 0.3 * swell;
+                let scale = grow + 0.3 * swell;
                 thumb.with_transformation(Transformation::scale(size(scale, scale)).with_rotation(radians(tilt * swell)))
             },
         )

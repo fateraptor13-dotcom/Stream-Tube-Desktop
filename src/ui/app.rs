@@ -4179,25 +4179,37 @@ impl AppView {
         let p = pal(cx);
         let route = self.route.clone();
         let s = store::settings_snapshot();
+        let drop = glass::active(cx) && !cx.reduce_motion();
         if !full {
             // compact rail
             let rail = |id: &'static str, ic: &'static str, label: &'static str, r: Route, active: bool, cx: &mut Context<Self>| {
                 Self::bind_sidebar_nav(
                     div()
                         .id(id)
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_1p5()
-                        .py_3p5()
+                        .relative()
                         .w_full()
-                        .px_1()
+                        .h(rems(4.))
                         .rounded_xl()
                         .cursor_pointer()
                         .when(active, |d| d.bg(p.chip))
-                        .hover(move |s| s.bg(p.hover))
-                        .child(icon(ic).size_5().text_color(if active { p.accent } else { p.text }))
-                        .child(div().w_full().truncate().text_center().text_size(px(10.)).text_color(p.text).child(t(label))),
+                        // the bead shows the button under the pointer instead
+                        .when(drop, |d| d.hover(|s| s.opacity(1.)).child(glass::bead_row()))
+                        .when(!drop, |d| d.child(hover_swell(rems(0.75).into(), p.dark)))
+                        .child(HoverSpring {
+                            fill: true,
+                            build: Box::new(move |k| {
+                                div()
+                                    .size_full()
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .justify_center()
+                                    .gap_1p5()
+                                    .child(scaled(icon(ic).size_5().text_color(if active { p.accent } else { p.text }), 1. + 0.12 * k))
+                                    .child(div().w_full().truncate().text_center().text_size(px(10.)).text_color(p.text).child(t(label)))
+                                    .into_any_element()
+                            }),
+                        }),
                     r,
                     None,
                     cx,
@@ -4209,15 +4221,17 @@ impl AppView {
                 .flex_none()
                 .gap_1()
                 .w(px(COLLAPSED_SIDEBAR_WIDTH))
-                .px_1()
-                .pt_1()
+                .px_2()
+                .py_2()
+                .relative()
+                .when(drop, |d| d.child(glass::bead(cx)))
                 .when(!s.hide_shorts, |d| d.child(rail("r-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
                 .child(rail("r-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
                 .child(rail("r-continue", "circle-play", "Continue", Route::Continue, route == Route::Continue, cx))
                 .child(rail("r-you", "circle-user", "You", Route::Library, route == Route::Library, cx))
+                .children(drop.then(glass::bead_end))
                 .into_any_element();
         }
-        let drop = glass::active(cx) && !cx.reduce_motion();
         // one row: icon (or avatar) + label, YouTube-like density
         let row = |id: SharedString, lead: AnyElement, label: String, active: bool| {
             div()
@@ -4234,8 +4248,9 @@ impl AppView {
                 .text_color(p.text)
                 .when(active, |d| d.bg(p.chip).font_weight(FontWeight::MEDIUM))
                 // the bead shows the row under the pointer instead
-                .hover(move |s| if drop { s.opacity(1.) } else { s.bg(p.hover) })
-                .when(drop, |d| d.relative().child(glass::bead_row()))
+                .relative()
+                .when(drop, |d| d.hover(|s| s.opacity(1.)).child(glass::bead_row()))
+                .when(!drop, |d| d.child(hover_swell(rems(0.5).into(), p.dark)))
                 .child(div().flex().flex_none().items_center().justify_center().size(rems(1.5)).child(lead))
                 .child(div().flex_1().min_w_0().truncate().child(label))
         };
@@ -5268,10 +5283,12 @@ impl Render for AppView {
                 // on watch pages and very narrow windows the menu is only the drawer (like YouTube)
                 None
             } else {
-                let bar = self.render_sidebar(ui.sidebar_open && vp.width >= px(RAIL_BELOW), cx);
+                let full = ui.sidebar_open && vp.width >= px(RAIL_BELOW);
+                let bar = self.render_sidebar(full, cx);
                 Some(if p.glass {
-                    let pane = div().h_full().rounded_2xl().overflow_hidden().border_1().border_color(p.border).bg(glass::fill(p.surface, cx)).relative().children(glass::pane(glass::Kind::Pane, rems(1.), cx)).child(bar);
-                    div().h_full().flex_none().p_2().child(pane).into_any_element()
+                    // a dock as tall as what it holds: the short one floats halfway up the side
+                    let pane = div().flex().flex_col().max_h_full().rounded_2xl().overflow_hidden().border_1().border_color(p.border).bg(glass::fill(p.surface, cx)).relative().children(glass::pane(glass::Kind::Pane, rems(1.), cx)).child(bar);
+                    div().h_full().flex_none().flex().flex_col().when(!full, |d| d.justify_center()).p_2().child(pane).into_any_element()
                 } else {
                     bar
                 })

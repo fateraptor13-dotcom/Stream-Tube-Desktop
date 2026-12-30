@@ -226,10 +226,10 @@ pub fn drop_in(el: impl IntoElement + Styled + 'static) -> AnyElement {
 /// Content redrawn with a value that springs from 0 to 1 while the pointer is over it.
 /// Needs a parent with its own id.
 #[derive(IntoElement)]
-struct HoverSpring {
+pub struct HoverSpring {
     /// covers its parent, so all of it reacts to the pointer
-    fill: bool,
-    build: Box<dyn FnOnce(f32) -> AnyElement>,
+    pub fill: bool,
+    pub build: Box<dyn FnOnce(f32) -> AnyElement>,
 }
 
 impl RenderOnce for HoverSpring {
@@ -239,7 +239,7 @@ impl RenderOnce for HoverSpring {
         let build = self.build;
         div()
             .id("spring-area")
-            .when(self.fill, |d| d.absolute().inset_0().flex().items_center().justify_center())
+            .when(self.fill, |d| d.absolute().inset_0())
             .on_hover(move |on, _, cx| {
                 let on = *on;
                 over.update(cx, |over, cx| {
@@ -247,8 +247,41 @@ impl RenderOnce for HoverSpring {
                     cx.notify();
                 });
             })
-            .child(div().with_spring("spring", SpringAnimation::new(spring()).to(target), move |d, t| d.child(build(t))))
+            .child(
+                div()
+                    .when(self.fill, |d| d.size_full().flex().items_center().justify_center())
+                    // without the bounce unless the motion setting asks for it
+                    .with_spring("spring", SpringAnimation::new(if motion() { spring() } else { SpringConfig::new(520., 46., 1.) }).to(target), move |d, t| d.child(build(t))),
+            )
     }
+}
+
+/// The light over a button, `t` of the way to hovered: it swells a little past the
+/// button's edges, so the button looks bigger while nothing around it moves.
+pub fn swell(t: f32, radius: impl Into<AbsoluteLength> + Clone, dark: bool) -> Div {
+    let tint = |a: f32| hsla(0., 0., dark as u8 as f32, a * t.clamp(0., 1.));
+    div()
+        .absolute()
+        .top(px(-2.5 * t))
+        .bottom(px(-2.5 * t))
+        .left(px(-2.5 * t))
+        .right(px(-2.5 * t))
+        .rounded(radius)
+        .bg(tint(0.07))
+        .border_1()
+        .border_color(tint(0.20))
+}
+
+/// First child of a button with its own id: its hover light.
+pub fn hover_swell(radius: AbsoluteLength, dark: bool) -> HoverSpring {
+    HoverSpring { fill: true, build: Box::new(move |t| swell(t, radius, dark).into_any_element()) }
+}
+
+/// [`hover_swell`] in the colour `solid`, or with the glass rim `rim`.
+fn hover_light(radius: AbsoluteLength, solid: Option<Hsla>, cx: &App) -> HoverSpring {
+    let dark = pal(cx).dark;
+    let rim = if solid.is_none() { glass::pane(glass::Kind::Rim, radius, cx) } else { None };
+    HoverSpring { fill: true, build: Box::new(move |t| swell(t, radius, dark).when_some(solid, |d, c| d.bg(c).border_0()).children(rim).into_any_element()) }
 }
 
 /// A card that rises under the pointer, when the motion setting is on.
@@ -392,6 +425,10 @@ pub fn toast_with_actions_for(
 
 // ───────────────────────── small builders ─────────────────────────
 
+pub fn scaled(glyph: Svg, scale: f32) -> Svg {
+    glyph.with_transformation(Transformation::scale(size(scale, scale)))
+}
+
 /// Circular icon button (YouTube style).
 pub fn icon_button(id: impl Into<ElementId>, name: &str, cx: &App) -> Stateful<Div> {
     let p = pal(cx);
@@ -409,12 +446,8 @@ pub fn icon_button(id: impl Into<ElementId>, name: &str, cx: &App) -> Stateful<D
         .active(move |s| s.bg(p.pressed()))
         .child({
             let glyph = icon(name).text_color(p.text);
-            if motion() {
-                let grow = |t: f32| glyph.with_transformation(Transformation::scale(size(1. + 0.16 * t, 1. + 0.16 * t))).into_any_element();
-                HoverSpring { fill: true, build: Box::new(grow) }.into_any_element()
-            } else {
-                glyph.into_any_element()
-            }
+            let most = if motion() { 0.16 } else { 0.1 };
+            HoverSpring { fill: true, build: Box::new(move |t| scaled(glyph, 1. + most * t).into_any_element()) }
         })
 }
 
@@ -438,10 +471,9 @@ pub fn pill(id: impl Into<ElementId>, icon_name: Option<&str>, label: impl Into<
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
-        .hover(move |s| s.bg(p.hover))
         .active(move |s| s.bg(p.pressed()))
         .relative()
-        .children(glass::pane(glass::Kind::Rim, px(999.), cx))
+        .child(hover_light(px(999.).into(), None, cx))
         .when_some(icon_name.map(str::to_string), |d, n| d.child(icon(&n).size_4().text_color(p.text)))
         .when(!label.is_empty(), |d| d.child(label))
 }
@@ -458,7 +490,9 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bo
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .when(active, |d| d.bg(p.chip_active_bg).text_color(p.chip_active_fg))
-        .when(!active, move |d| d.bg(p.chip).text_color(p.text).hover(move |s| s.bg(p.hover)).active(move |s| s.bg(p.pressed())).relative().children(glass::pane(glass::Kind::Rim, rems(0.5), cx)))
+        .when(!active, move |d| d.bg(p.chip).text_color(p.text).active(move |s| s.bg(p.pressed())))
+        .relative()
+        .child(hover_light(rems(0.5).into(), active.then_some(p.chip_active_bg), cx))
         .child(label.into())
 }
 

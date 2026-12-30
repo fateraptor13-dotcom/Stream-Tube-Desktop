@@ -887,7 +887,8 @@ pub fn chip_row(id: &'static str, scroll: &ScrollHandle, chips: Vec<AnyElement>,
     };
     div()
         .relative()
-        .child(div().id(id).flex().gap_3().px_6().overflow_x_scroll().track_scroll(scroll).children(chips))
+        // the padding leaves room for a chip that grows under the pointer
+        .child(div().id(id).flex().gap_3().px_6().py_3().overflow_x_scroll().track_scroll(scroll).children(chips))
         .when(scrolled > px(1.), |d| d.child(arrow(true)))
         .when(scrolled < max - px(1.), |d| d.child(arrow(false)))
 }

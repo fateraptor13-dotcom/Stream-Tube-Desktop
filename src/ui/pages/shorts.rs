@@ -1102,7 +1102,7 @@ impl Render for ShortsPage {
                 _ => None,
             };
             let glyph = match thumb {
-                Some(value) => super::watch::rating_icon(value, rating, pop, p.text, px(24.)),
+                Some(value) => super::watch::rating_icon(value, rating, pop, p.text, px(24.), 1.),
                 None => icon(ic).size_6().text_color(if active { p.accent } else { p.text }).into_any_element(),
             };
             div()

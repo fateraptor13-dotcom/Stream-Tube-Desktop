@@ -350,7 +350,7 @@ pub fn bead(cx: &App) -> AnyElement {
     .top_0()
     .left_0()
     .size_0();
-    let list = div().absolute().top_0().left_2().right_2().child(top);
+    let list = div().absolute().top_0().left(px(6.)).right(px(6.)).child(top);
     let Some((y, h)) = ROW.get() else { return list.into_any_element() };
     let glass = pane(Kind::Pane, px(12.), cx);
     let edge = |stiffness, damping| SpringAnimation::new(SpringConfig::new(stiffness, damping, 1.)).to(f32::from(y));
@@ -359,7 +359,7 @@ pub fn bead(cx: &App) -> AnyElement {
         d.child(div().absolute().top_0().left_0().w_full().with_spring("bead-trail", trail, move |d, b| {
             // thinner while stretched, as if it kept its volume
             let slim = ((a - b).abs() * 0.05).min(5.);
-            d.top(px(a.min(b))).h(px((a - b).abs()) + h).px(px(slim)).child(div().relative().size_full().children(glass))
+            d.top(px(a.min(b) - 2.)).h(px((a - b).abs() + 4.) + h).px(px(slim)).child(div().relative().size_full().children(glass))
         }))
     }))
     .into_any_element()
