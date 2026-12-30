@@ -5398,6 +5398,54 @@ impl Window {
         Ok(())
     }
 
+    /// Stream Tube patch: a pane of glass over `data`, which lies at `picture` (x, y,
+    /// width and height in device pixels from the window's corner). `params` is what
+    /// the shader's `lens_fragment` unpacks, and never 0. Only the Windows shader knows it.
+    #[cfg(target_os = "windows")]
+    pub fn paint_lens(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        picture: [f32; 4],
+        data: Arc<RenderImage>,
+        params: u32,
+    ) -> Result<()> {
+        self.invalidator.debug_assert_paint();
+        let key = RenderImageParams {
+            image_id: data.id,
+            frame_index: 0,
+        };
+        let tile = self
+            .sprite_atlas
+            .get_or_insert_with(key.into(), &mut || {
+                Ok(Some((
+                    data.size(0),
+                    Cow::Borrowed(data.as_bytes(0).expect("an image has a first frame")),
+                )))
+            })?
+            .expect("Callback above only returns Some");
+        let [x, y, width, height] = picture.map(ScaledPixels);
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        let opacity = self.element_opacity();
+        self.next_frame.scene.insert_primitive(PolychromeSprite {
+            order: 0,
+            pad: params,
+            grayscale: false.into(),
+            bounds,
+            content_mask,
+            // a lens has one radius, in `params`; these carry the picture's place
+            corner_radii: Corners {
+                top_left: x,
+                top_right: y,
+                bottom_right: width,
+                bottom_left: height,
+            },
+            tile,
+            opacity,
+        });
+        Ok(())
+    }
+
     /// Paint a surface into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.

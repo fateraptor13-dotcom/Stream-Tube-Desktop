@@ -46,6 +46,18 @@ pub struct Settings {
     pub theme: String,
     /// see-through window with the blurred desktop behind it
     pub glass: bool,
+    /// with `glass`: panes that bend a picture of the desktop, instead of only a blur
+    pub glass_liquid: bool,
+    /// percent, clear to frosted
+    pub glass_frost: u32,
+    /// percent
+    pub glass_refraction: u32,
+    /// index into `ui::glass::TINTS`
+    pub glass_tint: u32,
+    /// no animations at all
+    pub motion_off: bool,
+    /// 0 fast, 1 normal, 2 smooth
+    pub motion_speed: u32,
     /// springy buttons, cards, menus and pages
     pub bamboo_motion: bool,
     pub app_language: AppLanguage,
@@ -286,6 +298,12 @@ impl Default for Settings {
         Self {
             theme: "dark".into(),
             glass: false,
+            glass_liquid: true,
+            glass_frost: 20,
+            glass_refraction: 80,
+            glass_tint: 0,
+            motion_off: false,
+            motion_speed: 1,
             bamboo_motion: false,
             app_language: AppLanguage::default(),
             accent: 0xff0033,

@@ -1,9 +1,11 @@
 pub mod app;
 pub mod app_icon;
 pub mod cards;
+pub mod glass;
 pub(crate) mod history;
 pub mod image_cache;
 pub mod music;
+pub mod opening;
 pub mod pages;
 pub mod pip;
 pub mod slot;
@@ -149,6 +151,8 @@ pub fn apply_theme(window: Option<&mut Window>, cx: &mut App) {
     };
     let p = Pal::new(dark, s.accent, s.glass);
     cx.set_global(p);
+    glass::sync(cx);
+    cx.set_reduce_motion(s.motion_off);
     let rem = rem_size_for_scale(s.ui_scale);
     gpui_kit::component::Theme::change(
         if dark { gpui_kit::component::ThemeMode::Dark } else { gpui_kit::component::ThemeMode::Light },
@@ -175,7 +179,18 @@ pub fn apply_theme(window: Option<&mut Window>, cx: &mut App) {
 
 /// The "BamboUI motion" setting.
 pub fn motion() -> bool {
-    crate::store::settings_snapshot().bamboo_motion
+    let s = crate::store::settings_snapshot();
+    s.bamboo_motion && !s.motion_off
+}
+
+/// How long an animation runs at the chosen speed; `base` is the normal one.
+pub fn ms(base: u64) -> std::time::Duration {
+    let percent = match crate::store::settings_snapshot().motion_speed {
+        0 => 60,
+        2 => 160,
+        _ => 100,
+    };
+    std::time::Duration::from_millis(base * percent / 100)
 }
 
 /// Runs a little past the end and settles back (BamboUI's `out_back`).
@@ -202,7 +217,7 @@ pub fn drop_in(el: impl IntoElement + Styled + 'static) -> AnyElement {
     }
     el.with_animation(
         "drop-in",
-        Animation::new(std::time::Duration::from_millis(220)).with_easing(out_back),
+        Animation::new(ms(220)).with_easing(out_back),
         |d, t| d.opacity(t.min(1.)).relative().top(px((1. - t) * -8.)),
     )
     .into_any_element()
@@ -425,6 +440,8 @@ pub fn pill(id: impl Into<ElementId>, icon_name: Option<&str>, label: impl Into<
         .text_color(p.text)
         .hover(move |s| s.bg(p.hover))
         .active(move |s| s.bg(p.pressed()))
+        .relative()
+        .children(glass::pane(glass::Kind::Rim, px(999.), cx))
         .when_some(icon_name.map(str::to_string), |d, n| d.child(icon(&n).size_4().text_color(p.text)))
         .when(!label.is_empty(), |d| d.child(label))
 }
@@ -441,7 +458,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bo
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .when(active, |d| d.bg(p.chip_active_bg).text_color(p.chip_active_fg))
-        .when(!active, move |d| d.bg(p.chip).text_color(p.text).hover(move |s| s.bg(p.hover)).active(move |s| s.bg(p.pressed())))
+        .when(!active, move |d| d.bg(p.chip).text_color(p.text).hover(move |s| s.bg(p.hover)).active(move |s| s.bg(p.pressed())).relative().children(glass::pane(glass::Kind::Rim, rems(0.5), cx)))
         .child(label.into())
 }
 

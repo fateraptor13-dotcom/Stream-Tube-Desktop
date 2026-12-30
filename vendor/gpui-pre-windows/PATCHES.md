@@ -27,5 +27,8 @@ top bar can be dragged from its buttons and search field. It posts
 `SC_MOVE | HTCAPTION` and, when that move loop ends, reports the left-button
 release the loop consumed as a GPUI mouse up.
 
+The polychrome sprite shader draws a pane of glass when the sprite's `pad` is not 0
+(`lens_fragment`, for `Window::paint_lens` in `gpui-pre`).
+
 Every change is marked with "Stream Tube patch". Drop this folder and the
 `[patch.crates-io]` entry in `Cargo.toml` once upstream handles bidi text and touchscreen scrolling.

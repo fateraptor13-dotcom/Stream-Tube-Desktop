@@ -181,6 +181,7 @@ pub fn thumbnail(v: &VideoItem, url: String, w: Pixels, h: Pixels, radius: Pixel
             }
         })
         .child(crate::player::preview::slot_marker(&v.id, cx))
+        .child(crate::ui::opening::mark(&v.id, &url))
         .children(badge(v, cx))
         .when_some(progress.filter(|p| *p > 0.01), |d, pr| {
             d.child(

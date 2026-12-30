@@ -115,6 +115,34 @@ pub fn one_line(text: &mut String) {
     *text = text.split(BREAKS).map(str::trim).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
 }
 
+/// "99 thousand views" as "99K views": YouTube spells short counts out for screen readers.
+pub fn short_count(label: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for word in label.split_whitespace() {
+        let unit = match word.to_ascii_lowercase().as_str() {
+            "thousand" => "K",
+            "million" => "M",
+            "billion" => "B",
+            _ => "",
+        };
+        match out.last_mut() {
+            Some(number) if !unit.is_empty() && number.ends_with(|c: char| c.is_ascii_digit()) => number.push_str(unit),
+            _ => out.push(word.to_string()),
+        }
+    }
+    out.join(" ")
+}
+
+#[test]
+fn spelled_out_counts_get_short() {
+    assert_eq!(short_count("99 thousand views"), "99K views");
+    assert_eq!(short_count("1.2 million views"), "1.2M views");
+    assert_eq!(short_count("2 Billion"), "2B");
+    assert_eq!(short_count("1,234 views"), "1,234 views");
+    assert_eq!(short_count("830 görüntüleme"), "830 görüntüleme");
+    assert_eq!(short_count("a million views"), "a million views");
+}
+
 /// Whether a video renderer carries the "Members only" badge (web lockups use
 /// `badgeStyle: BADGE_MEMBERS_ONLY`, TV tiles and old renderers
 /// `style: BADGE_STYLE_TYPE_MEMBERS_ONLY`; the label text is in the account's language).

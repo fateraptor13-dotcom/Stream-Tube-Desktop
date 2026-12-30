@@ -92,6 +92,8 @@ pub struct SlotFollower {
     slot: Rc<Cell<Option<Bounds<Pixels>>>>,
     child: AnyElement,
     clip: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
+    /// on its way from here to the slot, this far (0 to 1)
+    from: Option<(Bounds<Pixels>, f32)>,
 }
 
 impl SlotFollower {
@@ -102,7 +104,12 @@ impl SlotFollower {
     /// Follows any slot (e.g. the thumbnail being previewed).
     pub fn with_slot(slot: Rc<Cell<Option<Bounds<Pixels>>>>, content: impl IntoElement) -> Self {
         let child = div().size_full().child(content).into_any_element();
-        Self { slot, child, clip: None }
+        Self { slot, child, clip: None, from: None }
+    }
+
+    pub fn from(mut self, start: Bounds<Pixels>, t: f32) -> Self {
+        self.from = Some((start, t));
+        self
     }
 
     /// Draws only inside the bounds `clip` holds (when it holds any).
@@ -158,7 +165,13 @@ impl Element for SlotFollower {
         window: &mut Window,
         cx: &mut App,
     ) -> bool {
-        let Some(slot) = self.slot.get() else {
+        let slot = match (self.slot.get(), self.from) {
+            (Some(slot), Some((from, t))) => Some(super::opening::between(from, slot, t)),
+            // the page has not placed its player yet
+            (None, Some((from, _))) => Some(from),
+            (slot, None) => slot,
+        };
+        let Some(slot) = slot else {
             window.request_animation_frame();
             return false;
         };

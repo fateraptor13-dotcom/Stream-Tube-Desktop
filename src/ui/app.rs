@@ -245,7 +245,7 @@ mod miniplayer_tests {
 
 /// Lets the blurred desktop through the main window while the glass look is on.
 fn set_glass(window: &Window, cx: &App) {
-    window.set_background_appearance(if pal(cx).glass { WindowBackgroundAppearance::Blurred } else { WindowBackgroundAppearance::Opaque });
+    window.set_background_appearance(if pal(cx).glass && !glass::active(cx) { WindowBackgroundAppearance::Blurred } else { WindowBackgroundAppearance::Opaque });
 }
 
 pub fn navigate(route: Route, window: &mut Window, cx: &mut App) {
@@ -1519,6 +1519,8 @@ impl Render for Shell {
             _ => false,
         };
         let has_slot = has_slot && !crate::ui::slot::scroll_mini(cx);
+        let opening = crate::ui::opening::overlay(window, cx);
+        let a = self.app.read(cx);
         let clip = cx.global::<crate::ui::slot::PageClip>().0.clone();
         let main = has_slot.then(|| crate::ui::pip::main_surface(&a.main_view, cx).clip(clip.clone()));
         // only over a thumbnail drawn on this page (the slot is cleared when a
@@ -1540,6 +1542,7 @@ impl Render for Shell {
             .child(AnyView::from(self.app.clone()).cached(StyleRefinement::default().size_full()))
             .children(control_overlays())
             .children(main)
+            .children(opening)
             .children(preview)
             .children(mini)
     }
@@ -1823,6 +1826,10 @@ impl AppView {
         subs.push(cx.observe_global::<crate::updater::Updates>(|_, cx| cx.notify()));
         subs.push(cx.observe_global::<crate::ui::pip::PipWindow>(|_, cx| cx.notify()));
         subs.push(cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
+            // the glass shows the part of the desktop the window is over
+            if glass::active(cx) {
+                window.refresh();
+            }
             // persist placement at most twice a second while the user drags/resizes
             if this.last_bounds_save.elapsed() > std::time::Duration::from_millis(500) {
                 this.last_bounds_save = std::time::Instant::now();
@@ -1833,6 +1840,7 @@ impl AppView {
         // a hold-for-2x can't outlive the window losing focus (the key/button release goes elsewhere)
         subs.push(cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if window.is_window_active() {
+                glass::refresh(cx);
                 super::history::refresh_current(cx, false);
             } else {
                 this.space_down = false;
@@ -2551,6 +2559,10 @@ impl AppView {
         if cx.global::<UiState>().fullscreen && !matches!(route, Route::Watch { .. } | Route::Shorts(_)) {
             exit_fullscreen(window, cx);
         }
+        crate::ui::opening::start(match &route {
+            Route::Watch { id, .. } => Some(id),
+            _ => None,
+        });
         // youtube.com empties the search box when you go back to Home
         if route == Route::Home && !self.search.read(cx).value().is_empty() {
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
@@ -3390,12 +3402,13 @@ impl AppView {
                             .right(px(150.))
                             .w(px(400.))
                             .rounded_xl()
-                            .bg(p.surface2)
+                            .bg(glass::fill(p.surface2, cx))
                             .border_1()
                             .border_color(p.border)
                             .shadow_2xl()
                             .flex()
                             .flex_col()
+                            .children(glass::pane(glass::Kind::Pane, rems(0.75), cx))
                             .child(
                                 div()
                                     .flex()
@@ -3873,6 +3886,7 @@ impl AppView {
                     .flex_shrink(1.)
                     .min_w(px(160.))
                     .w(px(640.))
+                    .children(glass::pane(glass::Kind::Pane, px(999.), cx))
                     .child(
                         div()
                             .flex()
@@ -3922,10 +3936,11 @@ impl AppView {
                                     .right(rems(4.))
                                     .py_2()
                                     .rounded_xl()
-                                    .bg(p.surface2)
+                                    .bg(glass::fill(p.surface2, cx))
                                     .border_1()
                                     .border_color(p.border)
                                     .shadow_lg()
+                                    .children(glass::pane(glass::Kind::Pane, rems(0.75), cx))
                                     .children(suggestions.into_iter().enumerate().map(|(i, s)| {
                                         let is_hist = hist.contains(&s);
                                         let s2 = s.clone();
@@ -4195,9 +4210,9 @@ impl AppView {
                 .when(!s.hide_shorts, |d| d.child(rail("r-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
                 .child(rail("r-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
                 .child(rail("r-you", "circle-user", "You", Route::Library, route == Route::Library, cx))
-                .child(rail("r-dl", "download", "Downloads", Route::Downloads, route == Route::Downloads, cx))
                 .into_any_element();
         }
+        let drop = glass::active(cx) && !cx.reduce_motion();
         // one row: icon (or avatar) + label, YouTube-like density
         let row = |id: SharedString, lead: AnyElement, label: String, active: bool| {
             div()
@@ -4213,7 +4228,9 @@ impl AppView {
                 .text_sm()
                 .text_color(p.text)
                 .when(active, |d| d.bg(p.chip).font_weight(FontWeight::MEDIUM))
-                .hover(move |s| s.bg(p.hover))
+                // the bead shows the row under the pointer instead
+                .hover(move |s| if drop { s.opacity(1.) } else { s.bg(p.hover) })
+                .when(drop, |d| d.relative().child(glass::bead_row()))
                 .child(div().flex().flex_none().items_center().justify_center().size(rems(1.5)).child(lead))
                 .child(div().flex_1().min_w_0().truncate().child(label))
         };
@@ -4249,6 +4266,8 @@ impl AppView {
             .pt_1()
             .pb_4()
             .overflow_y_scroll()
+            .relative()
+            .when(drop, |d| d.child(glass::bead(cx)))
             .when(!s.hide_shorts, |d| d.child(entry("s-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
             .child(entry("s-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
             .child(sep())
@@ -4289,7 +4308,6 @@ impl AppView {
             let active = route == liked;
             col = col.child(entry("s-account-liked", "thumbs-up", "Liked videos", liked, active, cx));
         }
-        col = col.child(entry("s-dl", "download", "Downloads", Route::Downloads, route == Route::Downloads, cx));
 
         if !subs.is_empty() {
             const SHOWN: usize = 7;
@@ -4356,10 +4374,7 @@ impl AppView {
                 ));
             }
         }
-        col = col
-            .child(sep())
-            .child(entry("s-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx));
-        col.into_any_element()
+        col.children(drop.then(glass::bead_end)).into_any_element()
     }
 
     /// The sidebar as a slide-over (watch pages and narrow windows).
@@ -4400,15 +4415,16 @@ impl AppView {
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .bg(if p.glass { p.surface2 } else { p.bg })
+                        .bg(glass::fill(if p.glass { p.surface2 } else { p.bg }, cx))
                         .border_r_1()
                         .border_color(p.border)
                         .shadow_2xl()
                         .occlude()
+                        .children(glass::pane(glass::Kind::Pane, px(0.), cx))
                         .child(side)
                         .with_animation(
                             "drawer-slide-in",
-                            Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()),
+                            Animation::new(crate::ui::ms(220)).with_easing(ease_out_quint()),
                             |d, t| d.left(px(-250. * (1. - t))),
                         ),
                 )
@@ -4999,21 +5015,21 @@ impl AppView {
                         cx.notify();
                     }))
                     .child(
-                        div()
+                        glass::behind(div()
                             .id("dialog")
                             .w(px(if hero { 520. } else if wide { 420. } else { 380. }))
                             .max_h(px(if hero { 640. } else { 520. }))
                             .when(!hero, |d| d.overflow_y_scroll().p_5())
                             .when(hero, |d| d.overflow_hidden())
                             .rounded(px(if hero { 20. } else { 12. }))
-                            .bg(p.surface2)
+                            .bg(glass::fill(p.surface2, cx))
                             .shadow_2xl()
                             .on_click(|_, _, cx| cx.stop_propagation())
-                            .child(body)
+                            .child(body), px(if hero { 20. } else { 12. }), cx)
                             // open: fade in while rising a little
                             .with_animation(
                                 "dialog-in",
-                                Animation::new(std::time::Duration::from_millis(220)).with_easing(crate::ui::arrive()),
+                                Animation::new(crate::ui::ms(220)).with_easing(crate::ui::arrive()),
                                 |d, t| d.opacity(t.min(1.)).mt(px((1. - t) * 18.)),
                             ),
                     ),
@@ -5024,6 +5040,7 @@ impl AppView {
     }
 
     fn render_toasts(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
         let toasts = cx.try_global::<Toasts>().map(|t| t.items.clone()).unwrap_or_default();
         div()
             .absolute()
@@ -5041,10 +5058,12 @@ impl AppView {
                     .px_4()
                     .py_3()
                     .rounded_lg()
-                    .bg(rgb(0x323232))
+                    .bg(glass::fill(rgb(0x323232), cx))
                     .text_sm()
-                    .text_color(white())
+                    .text_color(if glass::active(cx) { p.text } else { white() })
                     .shadow_lg()
+                    .relative()
+                    .children(glass::pane(glass::Kind::Pane, rems(0.5), cx))
                     .child(t.text.clone())
                     .when_some(t.action.clone(), |d, (label, f)| {
                         let id = t.id;
@@ -5078,7 +5097,7 @@ impl AppView {
                     }))
                 .with_animation(
                     anim_id,
-                    Animation::new(std::time::Duration::from_millis(240)).with_easing(crate::ui::arrive()),
+                    Animation::new(crate::ui::ms(240)).with_easing(crate::ui::arrive()),
                     |d, t| d.opacity(t.min(1.)).ml(px((1. - t) * -24.)),
                 )
             }))
@@ -5167,6 +5186,7 @@ impl Render for AppView {
             .capture_key_down(cx.listener(Self::capture_fullscreen_escape))
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(Self::on_key_up))
+            .children(glass::pane(glass::Kind::Back, px(0.), cx).filter(|_| !fullscreen))
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|this, _, window, cx| this.back(window, cx)),
@@ -5212,7 +5232,7 @@ impl Render for AppView {
                     .child(self.page.clone().cached(StyleRefinement::default().size_full()))
                     .with_animation(
                         SharedString::from(format!("page-in-{}", self.page.entity_id())),
-                        Animation::new(std::time::Duration::from_millis(if rise { 260 } else { 160 })).with_easing(ease_out_quint()),
+                        Animation::new(crate::ui::ms(if rise { 260 } else { 160 })).with_easing(ease_out_quint()),
                         move |d, t| d.opacity(0.35 + 0.65 * t).when(rise, |d| d.relative().top(px((1. - t) * 10.))),
                     ),
             )
@@ -5244,7 +5264,7 @@ impl Render for AppView {
             } else {
                 let bar = self.render_sidebar(ui.sidebar_open && vp.width >= px(RAIL_BELOW), cx);
                 Some(if p.glass {
-                    let pane = div().h_full().rounded_2xl().overflow_hidden().border_1().border_color(p.border).bg(p.surface).child(bar);
+                    let pane = div().h_full().rounded_2xl().overflow_hidden().border_1().border_color(p.border).bg(glass::fill(p.surface, cx)).relative().children(glass::pane(glass::Kind::Pane, rems(1.), cx)).child(bar);
                     div().h_full().flex_none().p_2().child(pane).into_any_element()
                 } else {
                     bar
@@ -5655,7 +5675,7 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
     Some(
         deferred(
             anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
-                crate::ui::drop_in(div()
+                crate::ui::drop_in(glass::behind(div()
                     .id("ctx-menu")
                     .occlude()
                     .min_w(px(240.))
@@ -5663,7 +5683,7 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
                     .overflow_y_scroll()
                     .py_2()
                     .rounded_xl()
-                    .bg(p.surface2)
+                    .bg(glass::fill(p.surface2, cx))
                     .border_1()
                     .border_color(p.border)
                     .shadow_xl()
@@ -5671,7 +5691,7 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
                         cx.set_global(OpenMenu(None));
                         cx.refresh_windows();
                     })
-                    .child(body)),
+                    .child(body), rems(0.75), cx)),
             ),
         )
         .with_priority(3)

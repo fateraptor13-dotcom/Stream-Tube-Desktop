@@ -16,7 +16,7 @@ please don't report its problems to them. It isn't affiliated with Google or You
 
 - Description, comments and videos as tabs beside the player that scroll on their own, so the video stays in view. It opens on the comments (*Settings → Player → Tabs beside the player*, needs a wide window)
 - An optional rainbow seek bar (*Settings → Player → Rainbow seek bar*)
-- A see-through glass look and springy motion (*Settings → General*)
+- See-through or liquid 3D glass with tints, and simple or springy motion (*Settings → Look & motion*)
 - A light / dark switch in the player's right-click menu, under *More options*
 - The speed button is on by default
 

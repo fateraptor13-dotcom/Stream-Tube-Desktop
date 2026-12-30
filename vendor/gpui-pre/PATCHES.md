@@ -35,3 +35,6 @@ position put the end of the text on the first line. When such a line is wider th
 wrap width, `layout_wrapped_line` now wraps it in logical order (UAX #14 break
 opportunities, honouring `max_lines`), shapes every line on its own and joins them with
 wrap boundaries. Test: `right_to_left_lines_wrap_in_logical_order`.
+
+`Window::paint_lens` (Windows only) draws a pane of glass over a picture, for the
+"Liquid 3D" look; the shader part is in `gpui-pre-windows`.

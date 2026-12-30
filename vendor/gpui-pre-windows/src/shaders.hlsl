@@ -1253,8 +1253,98 @@ PolychromeSpriteVertexOutput polychrome_sprite_vertex(uint vertex_id: SV_VertexI
     return output;
 }
 
+// Stream Tube patch: glass over the picture in the sprite's tile (see `Window::paint_lens`).
+// The same list as `TINTS` in src/ui/glass.rs.
+static const float3 LENS_TINTS[8] = {
+    float3(0.85, 0.86, 0.89), float3(0.18, 0.49, 0.96), float3(0.55, 0.30, 0.94), float3(0.09, 0.73, 0.51),
+    float3(0.10, 0.11, 0.16), float3(0.94, 0.44, 0.62), float3(0.96, 0.60, 0.14), float3(0.04, 0.36, 0.54),
+};
+
+float3 lens_sample(float2 pt, PolychromeSprite sprite) {
+    float2 picture_origin = float2(sprite.corner_radii.top_left, sprite.corner_radii.top_right);
+    float2 picture_size = float2(sprite.corner_radii.bottom_right, sprite.corner_radii.bottom_left);
+    float2 tile_size = float2(sprite.tile.bounds.size);
+    float2 atlas_size;
+    t_sprite.GetDimensions(atlas_size.x, atlas_size.y);
+    // half a texel in, so nothing next to the tile shows
+    float2 texel = clamp((pt - picture_origin) / picture_size * tile_size, 0.5, tile_size - 0.5);
+    return t_sprite.SampleLevel(s_sprite, (float2(sprite.tile.bounds.origin) + texel) / atlas_size, 0).rgb;
+}
+
+float4 lens_fragment(float2 pt, PolychromeSprite sprite) {
+    float bend = float(sprite.pad & 255u) / 255.0;
+    float radius = float((sprite.pad >> 8) & 255u);
+    uint tint_index = (sprite.pad >> 16) & 7u;
+    bool light = ((sprite.pad >> 19) & 1u) != 0u;
+    uint kind = (sprite.pad >> 20) & 3u;
+
+    float2 half_size = sprite.bounds.size / 2.0;
+    float2 center_to_point = pt - (sprite.bounds.origin + half_size);
+    float smaller = min(half_size.x, half_size.y);
+    radius = min(radius, smaller);
+    float2 corner = abs(center_to_point) - half_size + radius;
+    float distance = quad_sdf_impl(corner, radius);
+
+    // the way out of the pane at its nearest edge
+    float2 outward = all(corner > 0.0) ? corner / max(length(corner), 0.001)
+        : (corner.x > corner.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    outward *= float2(center_to_point.x < 0.0 ? -1.0 : 1.0, center_to_point.y < 0.0 ? -1.0 : 1.0);
+
+    // 0 on the flat top, 1 at the edge, rising like the side of a drop
+    float bevel = min(smaller, kind == 2u ? 14.0 : 30.0);
+    float slope = saturate(1.0 + distance / bevel);
+    float curve = 1.0 - sqrt(saturate(1.0 - slope * slope));
+
+    float3 color;
+    if (kind == 0u) {
+        color = lens_sample(pt, sprite);
+    } else {
+        // the edge shows what lies further in, each colour bent a little differently
+        float2 shift = -outward * curve * bend * bevel * 2.6;
+        color = float3(lens_sample(pt + shift * 0.88, sprite).r,
+                       lens_sample(pt + shift, sprite).g,
+                       lens_sample(pt + shift * 1.12, sprite).b);
+    }
+
+    // keep text readable over any picture: bright parts are held down (or dark ones up)
+    float luminance = dot(color, GRAYSCALE_FACTORS);
+    if (light) {
+        float keep = kind == 0u ? 0.30 : 0.22;
+        color = 1.0 - (1.0 - color) * keep / (keep + 1.0 - luminance);
+    } else {
+        float cap = kind == 0u ? 0.32 : 0.56;
+        color = color * cap / (cap + luminance) + (kind == 0u ? 0.0 : 0.035);
+    }
+    if (tint_index != 0u) {
+        float3 tint = LENS_TINTS[tint_index];
+        color = lerp(color, light ? lerp(1.0, tint, 0.45) : tint * 0.42, kind == 0u ? 0.30 : 0.38);
+    }
+    if (kind == 0u) {
+        return float4(color, sprite.opacity);
+    }
+
+    // lit from the upper left; the far edge catches the light that went through
+    float facing = dot(outward, float2(-0.555, -0.832));
+    float rim = smoothstep(-2.2, -0.8, distance);
+    float shine = facing > 0.0 ? facing * facing * 0.80 : facing * facing * 0.42;
+    float glow = curve * (facing > 0.0 ? 0.22 : 0.10) * abs(facing);
+    float down = saturate((pt.y - sprite.bounds.origin.y) / sprite.bounds.size.y);
+    float sheen = 0.05 * (1.0 - down) * (1.0 - down);
+    color = lerp(color, 1.0, saturate(rim * (0.10 + shine) + glow + sheen));
+    color *= 1.0 - 0.18 * curve * saturate(-facing) * (1.0 - rim);
+
+    float alpha = sprite.opacity * saturate(0.5 - distance);
+    if (kind == 2u) {
+        alpha *= saturate(curve * 0.85 + rim * (0.25 + shine));
+    }
+    return float4(color, alpha);
+}
+
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {
     PolychromeSprite sprite = poly_sprites[input.sprite_id];
+    if (sprite.pad != 0u) {
+        return lens_fragment(input.position.xy, sprite);
+    }
     float4 sample = t_sprite.Sample(s_sprite, input.tile_position);
     float distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
 

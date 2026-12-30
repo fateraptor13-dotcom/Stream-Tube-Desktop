@@ -8,6 +8,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 #[derive(Clone, Copy, PartialEq)]
 enum Section {
     General,
+    Look,
     Player,
     Premium,
     Tweaks,
@@ -22,7 +23,8 @@ enum Section {
 }
 
 const SECTIONS: &[(Section, &str, &str)] = &[
-    (Section::General, "General", "palette"),
+    (Section::General, "General", "settings"),
+    (Section::Look, "Look & motion", "palette"),
     (Section::Player, "Player", "circle-play"),
     (Section::Premium, "Premium features", "sparkles"),
     (Section::Tweaks, "Tweaks", "sliders-horizontal"),
@@ -51,6 +53,8 @@ pub struct SettingsPage {
     open_dd: Option<&'static str>,
     dd_closed_at: std::time::Instant,
     cap_drag: Option<u32>,
+    /// the percent slider being moved, and where it is
+    pct_drag: Option<(&'static str, u32)>,
     cap_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     search: Entity<InputState>,
     /// SponsorBlock contribution stats for the private ID (None while loading)
@@ -132,6 +136,7 @@ impl SettingsPage {
             open_dd: None,
             dd_closed_at: std::time::Instant::now() - std::time::Duration::from_secs(5),
             cap_drag: None,
+            pct_drag: None,
             cap_bounds: std::rc::Rc::new(std::cell::Cell::new(Bounds::default())),
             search,
             sb_stats: None,
@@ -211,7 +216,16 @@ fn after_change(id: &str, window: &mut Window, cx: &mut App) {
 
 fn card(cx: &App) -> Div {
     let p = pal(cx);
-    div().flex().flex_col().rounded_xl().bg(p.surface).px_5().py_2().when(p.glass, |d| d.border_1().border_color(p.border))
+    div()
+        .flex()
+        .flex_col()
+        .rounded_xl()
+        .bg(glass::fill(p.surface, cx))
+        .px_5()
+        .py_2()
+        .when(p.glass, |d| d.border_1().border_color(p.border))
+        .relative()
+        .children(glass::pane(glass::Kind::Pane, rems(0.75), cx))
 }
 
 thread_local! {
@@ -406,28 +420,39 @@ fn segmented<T: PartialEq + Clone + 'static>(id: &'static str, options: &[(T, &s
 }
 
 fn accent_swatches(cur: u32, cx: &App) -> Div {
+    let colors = [(0xff0033u32, "Red"), (0xf0307e, "Pink"), (0xab47bc, "Purple"), (0x3ea6ff, "Blue"), (0x00bfa5, "Teal"), (0x2ba640, "Green"), (0xffa000, "Amber")];
+    div().flex().flex_none().items_center().gap_2().children(colors.map(|(c, name)| {
+        swatch(format!("accent-{name}"), c, c == cur, cx).on_click(move |_, window, cx| {
+            store::update_settings(|s| s.accent = c);
+            after_change("accent", window, cx);
+            crate::ui::app_icon::apply(cx);
+        })
+    }))
+}
+
+fn tint_swatches(cur: u32, cx: &App) -> Div {
+    div().flex().flex_none().items_center().gap_2().children(glass::TINTS.iter().enumerate().map(|(i, &(name, c))| {
+        let i = i as u32;
+        swatch(format!("tint-{i}"), c, i == cur, cx)
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(t(name)).build(window, cx))
+            .on_click(move |_, window, cx| {
+                store::update_settings(|s| s.glass_tint = i);
+                after_change("glass-tint", window, cx);
+            })
+    }))
+}
+
+fn swatch(id: String, color: u32, active: bool, cx: &App) -> Stateful<Div> {
     let p = pal(cx);
-    let mut d = div().flex().flex_none().items_center().gap_2();
-    for (c, name) in [(0xff0033u32, "Red"), (0xf0307e, "Pink"), (0xab47bc, "Purple"), (0x3ea6ff, "Blue"), (0x00bfa5, "Teal"), (0x2ba640, "Green"), (0xffa000, "Amber")] {
-        let active = c == cur;
-        d = d.child(
-            div()
-                .id(SharedString::from(format!("accent-{name}")))
-                .size(px(28.))
-                .rounded_full()
-                .p(px(3.))
-                .border_2()
-                .border_color(if active { p.text } else { hsla(0., 0., 0., 0.) })
-                .cursor_pointer()
-                .child(div().size_full().rounded_full().bg(rgb(c)).flex().items_center().justify_center().when(active, |d| d.child(icon("check").size_3().text_color(white()))))
-                .on_click(move |_, window, cx| {
-                    store::update_settings(|s| s.accent = c);
-                    after_change("accent", window, cx);
-                    crate::ui::app_icon::apply(cx);
-                }),
-        );
-    }
-    d
+    div()
+        .id(SharedString::from(id))
+        .size(px(28.))
+        .rounded_full()
+        .p(px(3.))
+        .border_2()
+        .border_color(if active { p.text } else { hsla(0., 0., 0., 0.) })
+        .cursor_pointer()
+        .child(div().size_full().rounded_full().bg(rgb(color)).flex().items_center().justify_center().when(active, |d| d.child(icon("check").size_3().text_color(white()))))
 }
 
 fn text_field(st: &Entity<InputState>, w: f32, cx: &App) -> impl IntoElement {
@@ -517,6 +542,68 @@ impl SettingsPage {
         }
     }
 
+    /// A 0–100% slider, saved when it is let go.
+    fn percent_slider(&self, id: &'static str, value: u32, set: fn(&mut Settings, u32), cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
+        let value = self.pct_drag.filter(|d| d.0 == id).map_or(value, |d| d.1).min(100);
+        let frac = value as f32 / 100.;
+        let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
+        let (down, moved) = (bounds.clone(), bounds.clone());
+        let at = |b: Bounds<Pixels>, x: Pixels| if b.size.width > px(0.) { ((x - b.origin.x) / b.size.width * 100.).round().clamp(0., 100.) as u32 } else { 0 };
+        let drag = move |this: &mut Self, v: u32, cx: &mut Context<Self>| {
+            this.pct_drag = Some((id, v));
+            if id == "glass-bend" {
+                glass::preview_refraction(v, cx);
+            }
+            cx.notify();
+        };
+        let finish = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            if let Some((_, v)) = this.pct_drag.take_if(|d| d.0 == id) {
+                store::update_settings(|s| set(s, v));
+                after_change(id, window, cx);
+                cx.notify();
+            }
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .id(id)
+                    .relative()
+                    .w(px(200.))
+                    .py_3()
+                    .cursor_pointer()
+                    .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(p.hover)
+                            .child(div().h_full().rounded_full().w(relative(frac)).bg(p.accent))
+                            .child(div().absolute().top(px(-5.)).left(relative(frac)).ml(px(-7.)).size(px(14.)).rounded_full().bg(p.accent)),
+                    )
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, _, cx| drag(this, at(down.get(), ev.position.x), cx)))
+                    .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, window, cx| {
+                        if this.pct_drag.is_none_or(|d| d.0 != id) {
+                            return;
+                        }
+                        if ev.pressed_button != Some(MouseButton::Left) {
+                            return finish(this, window, cx);
+                        }
+                        drag(this, at(moved.get(), ev.position.x), cx);
+                    }))
+                    .on_mouse_up(MouseButton::Left, cx.listener(move |this, _: &MouseUpEvent, window, cx| finish(this, window, cx)))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, _: &MouseUpEvent, window, cx| finish(this, window, cx))),
+            )
+            .child(div().flex_none().w_12().text_right().text_sm().text_color(p.text2).child(format!("{value}%")))
+            .into_any_element()
+    }
+
     fn app_language(&self, current: AppLanguage, cx: &mut Context<Self>) -> AnyElement {
         let mut label = String::new();
         let items = AppLanguage::OPTIONS.iter().map(|&(language, name)| {
@@ -574,7 +661,7 @@ impl SettingsPage {
                 .overflow_y_scroll()
                 .py_1()
                 .rounded_lg()
-                .bg(p.surface2)
+                .bg(glass::fill(p.surface2, cx))
                 .border_1()
                 .border_color(p.border)
                 .shadow_lg()
@@ -609,9 +696,9 @@ impl SettingsPage {
                         })),
                 );
             }
-            let list = list.with_animation(
+            let list = glass::behind(list, rems(0.5), cx).with_animation(
                 SharedString::from(format!("{id}-in")),
-                Animation::new(std::time::Duration::from_millis(140)).with_easing(crate::ui::arrive()),
+                Animation::new(crate::ui::ms(140)).with_easing(crate::ui::arrive()),
                 |d, t| d.opacity(t.min(1.)).mt(px((1. - t) * -6.)),
             );
             // Anchored at the button: the list opens below it, or above it when
@@ -728,6 +815,45 @@ impl SettingsPage {
             ))
     }
 
+    fn look(&self, cx: &mut Context<Self>) -> Div {
+        let s = store::settings_snapshot();
+        let glass_now = if !s.glass { 0 } else if s.glass_liquid { 2 } else { 1 };
+        let motion_now = if s.motion_off { 0 } else if s.bamboo_motion { 2 } else { 1 };
+        let kinds: &[(u32, &str)] = if cfg!(windows) { &[(0, "Off"), (1, "Frosted"), (2, "Liquid 3D")] } else { &[(0, "Off"), (1, "Frosted")] };
+        let mut styles = div().flex().flex_none().flex_wrap().gap_2();
+        for (i, &(name, frost, refraction, tint)) in glass::STYLES.iter().enumerate() {
+            let active = (s.glass_frost, s.glass_refraction, s.glass_tint) == (frost, refraction, tint);
+            styles = styles.child(crate::ui::chip(("glass-style", i), t(name), active, cx).on_click(move |_, window, cx| {
+                store::update_settings(|s| (s.glass_frost, s.glass_refraction, s.glass_tint) = (frost, refraction, tint));
+                after_change("glass-style", window, cx);
+            }));
+        }
+        card(cx)
+            .child(row("Theme", "", self.choice("theme", &[("dark".to_string(), "Dark"), ("light".to_string(), "Light"), ("system".to_string(), "System")], s.theme.clone(), |s, v| s.theme = v, cx), cx))
+            .child(row("Accent color", "Switches, highlights, progress and the seek bar", accent_swatches(s.accent, cx), cx))
+            .child(row(
+                "Glass",
+                "Frosted blurs what is behind the window. Liquid 3D bends your wallpaper at the edges",
+                self.choice("glass", kinds, glass_now, |s, v| (s.glass, s.glass_liquid) = (v > 0, v == 2 || (v == 0 && s.glass_liquid)), cx),
+                cx,
+            ))
+            .when(glass_now == 2, |d| {
+                d.child(row("Glass style", "", styles, cx))
+                    .child(row("Glass tint", "", tint_swatches(s.glass_tint, cx), cx))
+                    .child(row("Clear to frosted", "", self.percent_slider("glass-frost", s.glass_frost, |s, v| s.glass_frost = v, cx), cx))
+                    .child(row("Refraction", "How strongly the edges bend", self.percent_slider("glass-bend", s.glass_refraction, |s, v| s.glass_refraction = v, cx), cx))
+            })
+            .child(row(
+                "Animations",
+                "Springy adds bouncy buttons, cards and menus (BamboUI style)",
+                self.choice("motion", &[(0, "Off"), (1, "Simple"), (2, "Springy")], motion_now, |s, v| (s.motion_off, s.bamboo_motion) = (v == 0, v == 2), cx),
+                cx,
+            ))
+            .when(motion_now > 0, |d| {
+                d.child(row("Animation speed", "", self.choice("motion-speed", &[(0, "Fast"), (1, "Normal"), (2, "Smooth")], s.motion_speed, |s, v| s.motion_speed = v, cx), cx))
+            })
+    }
+
     fn general(&self, cx: &mut Context<Self>) -> Div {
         let s = store::settings_snapshot();
         let incognito = crate::incognito::active();
@@ -803,10 +929,6 @@ impl SettingsPage {
                 self.app_language(s.app_language, cx),
                 cx,
             ))
-            .child(row("Theme", "", self.choice("theme", &[("dark".to_string(), "Dark"), ("light".to_string(), "Light"), ("system".to_string(), "System")], s.theme.clone(), |s, v| s.theme = v, cx), cx))
-            .child(row("Glass look", "See-through panels with your desktop blurred behind them", switch("glass", s.glass, |s, v| s.glass = v, cx), cx))
-            .child(row("BamboUI motion", "Springy buttons, cards, menus and pages", switch("bamboo", s.bamboo_motion, |s, v| s.bamboo_motion = v, cx), cx))
-            .child(row("Accent color", "Switches, highlights, progress and the seek bar", accent_swatches(s.accent, cx), cx))
             .child(row("Start page", "", self.choice("start", &[("home".to_string(), "Home"), ("subscriptions".to_string(), "Subscriptions"), ("history".to_string(), "History")], s.start_page.clone(), |s, v| s.start_page = v, cx), cx))
             .child(row(
                 "Cast over LAN",
@@ -1640,6 +1762,7 @@ impl Render for SettingsPage {
         }
         let render_section = |this: &Self, sec: Section, cx: &mut Context<Self>| match sec {
             Section::General => this.general(cx),
+            Section::Look => this.look(cx),
             Section::Player => this.player(cx),
             Section::Premium => this.premium(cx),
             Section::Tweaks => this.tweaks(cx),
@@ -1677,6 +1800,7 @@ impl Render for SettingsPage {
         }
         let content = match self.section {
             Section::General => self.general(cx),
+            Section::Look => self.look(cx),
             Section::Player => self.player(cx),
             Section::Premium => self.premium(cx),
             Section::Tweaks => self.tweaks(cx),

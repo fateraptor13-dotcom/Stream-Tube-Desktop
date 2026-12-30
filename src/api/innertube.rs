@@ -195,7 +195,7 @@ pub(crate) fn parse_tile(t: &Value) -> Option<VideoItem> {
                 .pointer("/text/accessibility/accessibilityData/label")
                 .and_then(Value::as_str)
                 .filter(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit()))
-                .map(str::to_string)
+                .map(crate::api::json::short_count)
                 .unwrap_or(tx);
             if channel_id.is_none() {
                 channel_id = find(r, "browseEndpoint").and_then(|b| b.get("browseId")).and_then(Value::as_str).map(str::to_string);
@@ -433,7 +433,7 @@ fn parse_lockup(l: &Value) -> Option<Item> {
             {
                 let mut label = opt_text(count.get("accessibilityLabel")).unwrap_or(count_text);
                 one_line(&mut label);
-                views = Some(label);
+                views = Some(crate::api::json::short_count(&label));
                 published = Some(date_text);
                 continue;
             }
