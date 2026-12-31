@@ -1057,8 +1057,7 @@ pub fn subscribe_button(id: SharedString, c: &ChannelItem, subscribed: bool, cx:
         .relative()
         .child(hover_light(px(999.).into(), (!subscribed).then_some(p.chip_active_bg), cx))
         .when(subscribed, move |d| {
-            d.bg(p.chip)
-                .text_color(p.text)
+            d.text_color(p.text)
                 .pr_3()
                 .active(move |s| s.bg(p.pressed()))
                 .child(bell)

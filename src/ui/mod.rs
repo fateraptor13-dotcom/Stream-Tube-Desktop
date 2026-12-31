@@ -277,11 +277,10 @@ pub fn hover_swell(radius: AbsoluteLength, dark: bool) -> HoverSpring {
     HoverSpring { fill: true, build: Box::new(move |t| swell(t, radius, dark).into_any_element()) }
 }
 
-/// [`hover_swell`] in the colour `solid`, or with the glass rim `rim`.
+/// [`hover_swell`] in the colour `solid`.
 fn hover_light(radius: AbsoluteLength, solid: Option<Hsla>, cx: &App) -> HoverSpring {
     let dark = pal(cx).dark;
-    let rim = if solid.is_none() { glass::pane(glass::Kind::Rim, radius, cx) } else { None };
-    HoverSpring { fill: true, build: Box::new(move |t| swell(t, radius, dark).when_some(solid, |d, c| d.bg(c).border_0()).children(rim).into_any_element()) }
+    HoverSpring { fill: true, build: Box::new(move |t| swell(t, radius, dark).when_some(solid, |d, c| d.bg(c).border_0()).into_any_element()) }
 }
 
 /// A card that rises under the pointer, when the motion setting is on.
@@ -451,7 +450,7 @@ pub fn icon_button(id: impl Into<ElementId>, name: &str, cx: &App) -> Stateful<D
         })
 }
 
-/// Pill button with optional icon.
+/// Text button with optional icon; its shape shows only under the pointer.
 pub fn pill(id: impl Into<ElementId>, icon_name: Option<&str>, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
     let p = pal(cx);
     let label: SharedString = label.into();
@@ -466,7 +465,6 @@ pub fn pill(id: impl Into<ElementId>, icon_name: Option<&str>, label: impl Into<
         .h_9()
         .px_4()
         .rounded_full()
-        .bg(p.chip)
         .cursor_pointer()
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
@@ -478,6 +476,7 @@ pub fn pill(id: impl Into<ElementId>, icon_name: Option<&str>, label: impl Into<
         .when(!label.is_empty(), |d| d.child(label))
 }
 
+/// One word of a tab row; a thin line marks the picked one.
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool, cx: &App) -> Stateful<Div> {
     let p = pal(cx);
     div()
@@ -489,11 +488,13 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bo
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .when(active, |d| d.bg(p.chip_active_bg).text_color(p.chip_active_fg))
-        .when(!active, move |d| d.bg(p.chip).text_color(p.text).active(move |s| s.bg(p.pressed())))
+        .text_color(if active { p.text } else { p.text2 })
+        .hover(move |s| s.text_color(p.text))
+        .active(move |s| s.bg(p.pressed()))
         .relative()
-        .child(hover_light(rems(0.5).into(), active.then_some(p.chip_active_bg), cx))
+        .child(hover_swell(rems(0.5).into(), p.dark))
         .child(label.into())
+        .when(active, |d| d.child(div().absolute().bottom_0().left_3().right_3().h(px(2.)).rounded_full().bg(p.text)))
 }
 
 pub fn spinner(cx: &App) -> impl IntoElement {

@@ -1614,6 +1614,7 @@ pub struct AppView {
     drawer_open: bool,
     /// sidebar subscriptions list: all channels instead of the first few
     subs_expanded: bool,
+    more_expanded: bool,
     /// downloads dropdown under the topbar button
     dl_panel: bool,
     _subs: Vec<Subscription>,
@@ -2030,6 +2031,7 @@ impl AppView {
             rebuild_page: false,
             drawer_open: false,
             subs_expanded: false,
+            more_expanded: false,
             dl_panel: false,
             space_down: false,
             _subs: subs,
@@ -3889,7 +3891,8 @@ impl AppView {
                     .flex_shrink(1.)
                     .min_w(px(160.))
                     .w(px(640.))
-                    .children(glass::pane(glass::Kind::Pane, px(999.), cx))
+                    .rounded_full()
+                    .bg(p.chip)
                     .child(
                         div()
                             .flex()
@@ -3897,10 +3900,6 @@ impl AppView {
                             .h_10()
                             .items_center()
                             .pl_4()
-                            .rounded_l_full()
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(if p.dark && !p.glass { rgb(0x121212).into() } else { p.bg })
                             // a long query scrolls inside the box instead of widening it (#574)
                             .min_w_0()
                             .overflow_hidden()
@@ -3912,13 +3911,8 @@ impl AppView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .w(rems(4.))
-                            .h_10()
-                            .rounded_r_full()
-                            .border_1()
-                            .border_l_0()
-                            .border_color(p.border)
-                            .bg(p.chip)
+                            .size_10()
+                            .rounded_full()
                             .cursor_pointer()
                             .hover(move |s| s.bg(p.hover))
                             .child(icon("search").text_color(p.text))
@@ -3936,7 +3930,7 @@ impl AppView {
                                     .absolute()
                                     .top(rems(2.75))
                                     .left_0()
-                                    .right(rems(4.))
+                                    .right_0()
                                     .py_2()
                                     .rounded_xl()
                                     .bg(glass::fill(p.surface2, cx))
@@ -4260,19 +4254,6 @@ impl AppView {
         let entry = |id: &'static str, name: &'static str, label: &str, r: Route, active: bool, cx: &mut Context<Self>| {
             Self::bind_sidebar_nav(row(id.into(), ic(name, active), t(label).to_string(), active), r, None, cx)
         };
-        let heading = |title: &str| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_3()
-                .pt_1()
-                .pb_1()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .child(t(title).to_string())
-        };
         let sep = || div().flex_none().mx_3().my_3().h(px(1.)).bg(p.border);
 
         let mut col = div()
@@ -4290,13 +4271,6 @@ impl AppView {
             .when(drop, |d| d.child(glass::bead(cx)))
             .when(!s.hide_shorts, |d| d.child(entry("s-shorts", "zap", "Shorts", Route::Shorts(None), matches!(route, Route::Shorts(_)), cx)))
             .child(entry("s-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
-            .child(sep())
-            .child(Self::bind_sidebar_nav(
-                heading("You").id("s-you").cursor_pointer().rounded_lg().h(rems(2.375)).hover(move |s| s.bg(p.hover)).child(icon("chevron-right").size_4().text_color(p.text)),
-                Route::Library,
-                None,
-                cx,
-            ))
             .child(entry("s-continue", "circle-play", "Continue watching", Route::Continue, route == Route::Continue, cx))
             .child(entry("s-hist", "history", "History", Route::History, route == Route::History, cx))
             .child(entry("s-pl", "list-video", "Playlists", Route::Library, route == Route::Library, cx));
@@ -4308,6 +4282,8 @@ impl AppView {
         };
         let account = !incognito && self.yt_playlist_session.is_some();
         let favorites = self.yt_playlists.as_deref().and_then(account_favorites);
+        // what is behind the "More" row
+        let mut more: Vec<AnyElement> = Vec::new();
         for pl in playlists {
             let watch_later = pl.name == "Watch later";
             let name = if watch_later { "clock" } else { "bookmark" };
@@ -4317,82 +4293,70 @@ impl AppView {
                 _ => Route::LocalPlaylist(pl.id),
             };
             let active = route == target;
-            col = col.child(Self::bind_sidebar_nav(
+            let item = Self::bind_sidebar_nav(
                 row(SharedString::from(format!("s-lp-{}", pl.id)), ic(name, active), t(&pl.name).to_string(), active),
                 target,
                 None,
                 cx,
-            ));
+            );
+            if watch_later {
+                col = col.child(item);
+            } else {
+                more.push(item.into_any_element());
+            }
         }
         if account {
             let liked = Route::Playlist("LL".into());
             let active = route == liked;
-            col = col.child(entry("s-account-liked", "thumbs-up", "Liked videos", liked, active, cx));
+            more.push(entry("s-account-liked", "thumbs-up", "Liked videos", liked, active, cx).into_any_element());
         }
 
-        if !subs.is_empty() {
-            const SHOWN: usize = 7;
-            col = col.child(sep()).child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pr_1()
-                    .child(heading("Subscriptions"))
-                    .child(Self::bind_sidebar_nav(
-                        div()
-                            .id("s-manage")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .text_xs()
-                            .text_color(p.text2)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.hover).text_color(p.text))
-                            .child(t("Manage")),
-                        Route::Channels,
-                        None,
-                        cx,
-                    )),
-            );
-            let n = if self.subs_expanded { subs.len() } else { subs.len().min(SHOWN) };
-            for sub in subs.iter().take(n) {
-                let cid = sub.channel_id.clone();
-                let active = route == Route::Channel(cid.clone());
-                col = col.child(Self::bind_sidebar_nav(
-                    row(SharedString::from(format!("s-sub-{}", sub.channel_id)), avatar(sub.avatar.as_deref(), px(24.), &sub.name, cx), sub.name.clone(), active),
-                    Route::Channel(cid.clone()),
-                    Some((cid, sub.name.clone())),
-                    cx,
-                ));
-            }
-            if subs.len() > SHOWN {
-                let expanded = self.subs_expanded;
-                col = col.child(
-                    row(
-                        "s-subs-more".into(),
-                        icon(if expanded { "chevron-up" } else { "chevron-down" }).size_5().text_color(p.text).into_any_element(),
-                        if expanded { t("Show fewer").into() } else { tf!("Show {0} more", subs.len() - SHOWN) },
-                        false,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.subs_expanded ^= true;
-                        cx.notify();
-                    })),
-                );
-            }
-        }
         if !s.hide_explore {
-            col = col.child(sep()).child(heading("Explore"));
             let icons = ["music", "gamepad-2", "newspaper", "trophy", "radio", "shirt", "lightbulb"];
             for (i, (name, _)) in innertube::EXPLORE.iter().enumerate() {
                 let active = route == Route::Explore(i);
-                col = col.child(Self::bind_sidebar_nav(
-                    row(SharedString::from(format!("s-ex-{i}")), ic(icons.get(i).copied().unwrap_or("compass"), active), t(name).to_string(), active),
-                    Route::Explore(i),
-                    None,
-                    cx,
-                ));
+                more.push(
+                    Self::bind_sidebar_nav(
+                        row(SharedString::from(format!("s-ex-{i}")), ic(icons.get(i).copied().unwrap_or("compass"), active), t(name).to_string(), active),
+                        Route::Explore(i),
+                        None,
+                        cx,
+                    )
+                    .into_any_element(),
+                );
+            }
+        }
+        let arrow = |open: bool| icon(if open { "chevron-up" } else { "chevron-down" }).size_4().flex_none().text_color(p.text2);
+        if !more.is_empty() {
+            let open = self.more_expanded;
+            col = col
+                .child(row("s-more".into(), ic("ellipsis", false), t("More").to_string(), false).child(arrow(open)).on_click(cx.listener(|this, _, _, cx| {
+                    this.more_expanded ^= true;
+                    cx.notify();
+                })))
+                .when(open, |d| d.children(more));
+        }
+
+        if !subs.is_empty() {
+            let open = self.subs_expanded;
+            col = col.child(sep()).child(row("s-channels".into(), ic("users", false), t("Channels").to_string(), false).child(arrow(open)).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.subs_expanded ^= true;
+                    cx.notify();
+                },
+            )));
+            if open {
+                col = col.child(entry("s-manage", "settings", "Manage", Route::Channels, route == Route::Channels, cx));
+                for sub in subs.iter() {
+                    let cid = sub.channel_id.clone();
+                    let active = route == Route::Channel(cid.clone());
+                    col = col.child(Self::bind_sidebar_nav(
+                        row(SharedString::from(format!("s-sub-{}", sub.channel_id)), avatar(sub.avatar.as_deref(), px(24.), &sub.name, cx), sub.name.clone(), active),
+                        Route::Channel(cid.clone()),
+                        Some((cid, sub.name.clone())),
+                        cx,
+                    ));
+                }
             }
         }
         col.children(drop.then(glass::bead_end)).into_any_element()
@@ -5284,14 +5248,7 @@ impl Render for AppView {
                 None
             } else {
                 let full = ui.sidebar_open && vp.width >= px(RAIL_BELOW);
-                let bar = self.render_sidebar(full, cx);
-                Some(if p.glass {
-                    // a dock as tall as what it holds: the short one floats halfway up the side
-                    let pane = div().flex().flex_col().max_h_full().rounded_2xl().overflow_hidden().border_1().border_color(p.border).bg(glass::fill(p.surface, cx)).relative().children(glass::pane(glass::Kind::Pane, rems(1.), cx)).child(bar);
-                    div().h_full().flex_none().flex().flex_col().when(!full, |d| d.justify_center()).p_2().child(pane).into_any_element()
-                } else {
-                    bar
-                })
+                Some(self.render_sidebar(full, cx))
             };
             let incognito_banner = crate::incognito::active().then(|| {
                 div()

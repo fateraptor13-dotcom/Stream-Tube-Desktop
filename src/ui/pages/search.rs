@@ -5,6 +5,7 @@ use crate::store;
 use crate::ui::cards::*;
 use crate::ui::widgets::*;
 use crate::ui::*;
+use gpui_kit::component::tooltip::Tooltip;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -284,12 +285,15 @@ impl Render for SearchPage {
                 ),
             )
             .child(
-                pill("filters", Some("sliders-horizontal"), if f.is_default() { "Filters" } else { "Filters (active)" }, cx).on_click(
-                    cx.listener(|this, _, _, cx| {
+                icon_button("filters", "sliders-horizontal", cx)
+                    // a dot while a filter is on
+                    .relative()
+                    .when(!f.is_default(), |d| d.child(div().absolute().top_1().right_1().size_2().rounded_full().bg(p.accent)))
+                    .tooltip(move |window, cx| Tooltip::new(t(if f.is_default() { "Filters" } else { "Filters (active)" })).build(window, cx))
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.show_filters ^= true;
                         cx.notify();
-                    }),
-                ),
+                    })),
             );
         let filters = self.show_filters.then(|| {
             div()

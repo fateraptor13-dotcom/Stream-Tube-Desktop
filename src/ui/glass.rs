@@ -57,8 +57,6 @@ pub enum Kind {
     Back = 0,
     /// a panel with a bright, bending rim
     Pane = 1,
-    /// only the rim, so what is under a button's middle stays visible
-    Rim = 2,
     /// a panel over the page; Windows can't blur the page itself, so it is nearly solid
     Float = 3,
 }
@@ -564,8 +562,8 @@ mod tests {
 
     #[test]
     fn lens_settings_stay_in_their_own_bits() {
-        let v = pack(Kind::Rim, false, 250, 7, 999., None);
-        assert_eq!((v & 255, v >> 8 & 255, v >> 16 & 7, v >> 19 & 1, v >> 20 & 3), (255, 255, 7, 1, 2));
+        let v = pack(Kind::Pane, false, 250, 7, 999., None);
+        assert_eq!((v & 255, v >> 8 & 255, v >> 16 & 7, v >> 19 & 1, v >> 20 & 3), (255, 255, 7, 1, 1));
         let v = pack(Kind::Float, true, 0, 0, 0., Some(100));
         assert_eq!((v >> 20 & 3, v >> 23 & 1, v >> 24 & 127, v >> 31), (3, 1, 100, 1));
         // a tint from a newer or edited settings file, and never 0

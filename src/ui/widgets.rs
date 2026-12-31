@@ -109,7 +109,16 @@ pub fn scroll_viewport<H: PageScrollHandle + Clone + 'static, E: IntoElement>(
 struct Autoscroll {
     origin: Point<Pixels>,
     last: Instant,
+    /// px per second, now
+    speed: f32,
     mode: AutoscrollMode,
+}
+
+const DEAD_ZONE: f32 = 10.;
+
+/// The autoscroll speed the pointer asks for: slow near the start, then ever faster.
+fn autoscroll_speed(distance: f32) -> f32 {
+    distance.signum() * (2. * (distance.abs() - DEAD_ZONE).max(0.).powf(1.4)).min(4000.)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -126,7 +135,6 @@ fn autoscroll(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    const DEAD_ZONE: f32 = 10.;
     let state = window
         .use_keyed_state(id, cx, |_, _| Rc::new(Cell::new(None::<Autoscroll>)))
         .read(cx)
@@ -142,6 +150,7 @@ fn autoscroll(
             press.set(Some(Autoscroll {
                 origin: event.position,
                 last: Instant::now(),
+                speed: 0.,
                 mode: AutoscrollMode::Pressed,
             }));
             window.refresh();
@@ -158,6 +167,7 @@ fn autoscroll(
             start.set(Some(Autoscroll {
                 origin: click.up.position,
                 last: Instant::now(),
+                speed: 0.,
                 mode: AutoscrollMode::Latched,
             }));
             GLIDES.with(|g| g.borrow_mut().remove(id));
@@ -186,17 +196,25 @@ fn autoscroll(
                 }
                 let elapsed = now.duration_since(scroll.last).as_secs_f32().min(0.05);
                 scroll.last = now;
-                state.set(Some(scroll));
-
-                let speed =
-                    distance.signum() * ((distance.abs() - DEAD_ZONE).max(0.) * 10.).min(1600.);
+                // the speed follows the pointer softly instead of jumping with it
+                let want = autoscroll_speed(distance);
+                scroll.speed += (want - scroll.speed) * (1. - (-elapsed / 0.08).exp());
+                if want == 0. && scroll.speed.abs() < 5. {
+                    scroll.speed = 0.;
+                }
                 let offset = handle.offset();
-                let y =
-                    (offset.y - px(speed * elapsed)).clamp(-scroll_limit(handle.as_ref()), px(0.));
+                let limit = -scroll_limit(handle.as_ref());
+                let y = (offset.y - px(scroll.speed * elapsed)).clamp(limit, px(0.));
                 if y != offset.y {
                     handle.set_offset(point(offset.x, y));
-                    window.request_animation_frame();
                 }
+                let heading = if want == 0. { scroll.speed } else { want };
+                if (heading > 0. && y > limit) || (heading < 0. && y < px(0.)) {
+                    window.request_animation_frame();
+                } else {
+                    scroll.speed = 0.;
+                }
+                state.set(Some(scroll));
                 Some(scroll.origin)
             }
         },
@@ -310,6 +328,8 @@ struct Glide {
     /// where the page is drawn now / where it's heading (offset.y, <= 0)
     shown: f32,
     target: f32,
+    /// px per second, kept from notch to notch
+    speed: f32,
     last: std::time::Instant,
     /// the last wheel event came from a touchpad
     precise: bool,
@@ -343,12 +363,13 @@ pub fn scroll_page_key(key: &str, shift: bool, window: &mut Window) -> bool {
     if crate::store::settings_snapshot().smooth_scrolling {
         GLIDES.with(|g| {
             let mut g = g.borrow_mut();
-            let st = g.entry(id).or_insert(Glide { shown: now, target: now, last: std::time::Instant::now(), precise: false, wheel: None });
+            let st = g.entry(id).or_insert(Glide { shown: now, target: now, speed: 0., last: std::time::Instant::now(), precise: false, wheel: None });
             // from where it's already heading, so repeated presses add up
             let in_flight = (st.target - now).abs() > 0.5 && !st.precise;
             let from = if in_flight { st.target } else { now };
             if !in_flight {
                 st.last = std::time::Instant::now();
+                st.speed = 0.;
             }
             st.precise = false;
             st.target = scroll_target(from, delta, max);
@@ -368,13 +389,22 @@ fn scroll_target(now: f32, delta: f32, max: f32) -> f32 {
     (now + delta).clamp(-max.max(0.0), 0.0)
 }
 
+/// One step of a glide, `dt` seconds long: speeds up and slows down softly and doesn't
+/// swing past the target (a critically damped spring). Returns the new gap and speed.
+fn glide(gap: f32, speed: f32, dt: f32) -> (f32, f32) {
+    /// how quickly it settles: 95% of the way in a quarter of a second
+    const PULL: f32 = 19.;
+    let from = -gap;
+    let c = speed + PULL * from;
+    let fade = (-PULL * dt).exp();
+    (-(from + c * dt) * fade, (speed - PULL * c * dt) * fade)
+}
+
 /// Mouse-wheel scrolling that glides instead of jumping a fixed step per notch.
 /// gpui moves the page by the whole step; this notices the jump, keeps it as the
 /// target and eases the visible position there over the next frames. Touchpad
 /// scrolling is already smooth and passes through untouched.
 fn smooth_scroll(id: &'static str, handle: Rc<dyn PageScrollHandle>) -> impl IntoElement {
-    /// how quickly it settles: ~63% of the way every TAU
-    const TAU: f32 = 0.045;
     /// mouse-wheel notches move a bit further than gpui's line step
     const WHEEL_BOOST: f32 = 1.4;
     let wheel_handle = handle.clone();
@@ -385,14 +415,14 @@ fn smooth_scroll(id: &'static str, handle: Rc<dyn PageScrollHandle>) -> impl Int
             let max: f32 = scroll_limit(handle.as_ref()).into();
             GLIDES.with(|g| {
                 let mut g = g.borrow_mut();
-                let st = g.entry(id).or_insert(Glide { shown: actual, target: actual, last: now, precise: false, wheel: None });
+                let st = g.entry(id).or_insert(Glide { shown: actual, target: actual, speed: 0., last: now, precise: false, wheel: None });
                 let wheel = st.wheel.take();
                 let moved = actual - st.shown;
                 if moved.abs() > 0.01 {
                     // something moved the page since the last frame
                     let Some(wheel_at) = wheel.filter(|_| !st.precise && moved.abs() <= 3000.0) else {
                         // touchpad, the scrollbar, or a jump (new page, scroll to top): follow it exactly
-                        *st = Glide { shown: actual, target: actual, last: now, precise: st.precise, wheel: None };
+                        *st = Glide { shown: actual, target: actual, speed: 0., last: now, precise: st.precise, wheel: None };
                         return;
                     };
                     if (st.target - st.shown).abs() < 0.5 {
@@ -404,9 +434,13 @@ fn smooth_scroll(id: &'static str, handle: Rc<dyn PageScrollHandle>) -> impl Int
                 let gap = st.target - st.shown;
                 if gap.abs() < 0.5 {
                     st.shown = st.target;
+                    st.speed = 0.;
                 } else {
                     let dt = now.duration_since(st.last).as_secs_f32().min(0.05);
-                    st.shown += gap * (1.0 - (-dt / TAU).exp());
+                    let (left, speed) = glide(gap, st.speed, dt);
+                    let to = st.target - left;
+                    st.shown = to.clamp(-max.max(0.0), 0.0);
+                    st.speed = if st.shown == to { speed } else { 0. };
                     window.request_animation_frame();
                 }
                 st.last = now;
@@ -915,10 +949,37 @@ mod scroll_tests {
     }
 
     #[test]
+    fn a_glide_starts_softly_and_lands_without_swinging_past() {
+        let run = |dt: f32, time: f32| {
+            let (mut gap, mut speed, mut before) = (-300., 0., -300.);
+            for _ in 0..(time / dt).round() as usize {
+                (gap, speed) = super::glide(gap, speed, dt);
+                assert!(gap <= 0. && gap >= before, "{before} -> {gap}");
+                before = gap;
+            }
+            gap
+        };
+        // the first frame moves less than the next one
+        let first = super::glide(-300., 0., 0.006);
+        assert!(first.0 + 300. < super::glide(first.0, first.1, 0.006).0 - first.0);
+        assert!(run(0.006, 0.6) > -0.5);
+        // the same on slow and fast screens
+        assert!((run(1. / 60., 0.1) - run(1. / 240., 0.1)).abs() < 0.5);
+    }
+
+    #[test]
+    fn autoscroll_is_still_near_its_start_and_has_a_top_speed() {
+        let v = super::autoscroll_speed;
+        assert_eq!((v(0.), v(10.), v(-10.)), (0., 0., 0.));
+        assert!(v(30.) > 0. && v(-30.) == -v(30.) && v(60.) > 2. * v(35.));
+        assert_eq!(v(5000.), 4000.);
+    }
+
+    #[test]
     fn stopping_glides_forgets_in_flight_motion() {
         super::GLIDES.with(|g| {
             g.borrow_mut()
-                .insert("page", super::Glide { shown: -100.0, target: -400.0, last: std::time::Instant::now(), precise: false, wheel: None });
+                .insert("page", super::Glide { shown: -100.0, target: -400.0, speed: 0., last: std::time::Instant::now(), precise: false, wheel: None });
         });
         super::stop_glides();
         assert!(super::GLIDES.with(|g| g.borrow().is_empty()));

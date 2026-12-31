@@ -981,13 +981,9 @@ impl WatchPage {
                                             .flex()
                                             .items_center()
                                             .h_9()
-                                            .rounded_full()
-                                            .bg(p.chip)
                                             .text_sm()
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.text)
-                                            .relative()
-                                            .children(crate::ui::glass::pane(crate::ui::glass::Kind::Rim, px(999.), cx))
                                             .child(
                                                 div()
                                                     .id("w-like")
@@ -1024,7 +1020,6 @@ impl WatchPage {
                                                         })
                                                     }),
                                             )
-                                            .child(div().w(px(1.)).h_6().bg(p.border))
                                             .child(
                                                 div()
                                                     .id("w-dislike")
@@ -1066,29 +1061,25 @@ impl WatchPage {
                                         d.child(div().mx_4().mt_1().h(px(2.)).rounded_full().bg(p.text3).child(div().h_full().w(relative(r)).bg(p.text)))
                                     }),
                             )
-                            .child(pill("w-share", Some("share-2"), "Share", cx).on_click(move |_, _, cx| {
+                            .child(action("w-share", "share-2", "Share", cx).on_click(move |_, _, cx| {
                                 copy_to_clipboard(format!("https://youtu.be/{share_id}"), cx)
                             }))
-                            .child(pill(
-                                "w-dl",
-                                Some(if download_state == Some(true) { "check" } else { "download" }),
-                                match download_state {
-                                    Some(true) => "Downloaded",
-                                    Some(false) => "Downloading…",
-                                    None => "Download",
-                                },
-                                cx,
-                            ).on_click(move |ev, window, cx| {
-                                open_menu(ev.position(), download_menu_items(&v_dl, ev.position()), window, cx);
-                            }))
-                            .child(pill("w-save", Some("bookmark"), "Save", cx).on_click(move |_, window, cx| {
+                            .child({
+                                let (name, label) = match download_state {
+                                    Some(true) => ("check", "Downloaded"),
+                                    Some(false) => ("loader-circle", "Downloading…"),
+                                    None => ("download", "Download"),
+                                };
+                                action("w-dl", name, label, cx).on_click(move |ev, window, cx| {
+                                    open_menu(ev.position(), download_menu_items(&v_dl, ev.position()), window, cx);
+                                })
+                            })
+                            .child(action("w-save", "bookmark", "Save", cx).on_click(move |_, window, cx| {
                                 crate::ui::app::open_save_dialog(v_save.clone(), window, cx)
                             }))
-                            .child(
-                                pill("w-more", Some("ellipsis"), "", cx).w_9().px_0().justify_center().on_click(move |ev, window, cx| {
-                                    open_menu(ev.position(), video_menu_items(&v_more), window, cx);
-                                }),
-                            ),
+                            .child(action("w-more", "ellipsis", "More", cx).on_click(move |ev, window, cx| {
+                                open_menu(ev.position(), video_menu_items(&v_more), window, cx);
+                            })),
                     ),
             )
             .when(!s.hide_description && !self.tabbed, |d| d.child(self.render_description(w, cx)))
@@ -2515,6 +2506,11 @@ impl Render for WatchPage {
 /// The like (`value` 1) or dislike (-1) thumb, solid when it's the rating, as on
 /// youtube.com. The one just clicked tilts and pops once (`pop`: the rating
 /// clicked and a click count that restarts the animation). `grow` is its size under the pointer.
+/// An icon under the video, named by its tooltip.
+fn action(id: &'static str, name: &str, label: &'static str, cx: &App) -> Stateful<Div> {
+    icon_button(id, name, cx).tooltip(move |window, cx| Tooltip::new(translate(label)).build(window, cx))
+}
+
 pub(crate) fn rating_icon(value: i8, rating: i8, pop: (i8, u64), color: Hsla, icon_size: Pixels, grow: f32) -> AnyElement {
     let on = rating == value;
     let name = match (value, on) {
